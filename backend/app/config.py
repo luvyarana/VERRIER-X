@@ -60,5 +60,10 @@ MAX_EXPOSURES = 72             # most frames returned for one request
 MIN_COVERAGE = 0.5             # drop frames that cover less than this share of the field
 WORKERS = 16                   # cutouts downloaded at once
 SEASON_GAP_DAYS = 30           # a longer gap starts a new season
+MAX_PM_MAS = 60_000            # fastest motion a "tracked" request accepts (60 arcsec/yr)
+MAX_TRACK_ARCSEC = 600         # furthest a "tracked" request may follow an object across its dates
+MIN_TRACK_GAP_PX = 2           # an object must move this far between visits before the fixed sky is removed
+MAX_PM_MAS = 60_000            # fastest motion a "tracked" request accepts (60 arcsec/yr)
+MAX_TRACK_ARCSEC = 600         # furthest a "tracked" request may follow an object across its dates
 
 PIPELINE_VERSION = "1"         # bump to invalidate cached frames

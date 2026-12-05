@@ -22,12 +22,12 @@ _jobs: dict[str, dict] = {}
 _lock = threading.Lock()
 
 
-def _run(key: str, args: tuple) -> None:
+def _run(key: str, args: tuple, track: dict | None = None) -> None:
     def progress(**update):
         _jobs[key].update(update)
 
     try:
-        result = pipeline.build_frames(*args, progress=progress)
+        result = pipeline.build_frames(*args, progress=progress, track=track)
         with _lock:
             if result["complete"]:
                 _jobs.pop(key, None)  # now served from the disk cache
@@ -51,13 +51,25 @@ def frames(
     fov: float = Query(config.FOV_DEFAULT_ARCMIN, ge=config.FOV_MIN_ARCMIN, le=config.FOV_MAX_ARCMIN,
                        description="Field of view, arcminutes"),
     band: int = Query(2, ge=1, le=6, description="Detector 1-6 (0.75-5.0 microns)"),
-    mode: str = Query("exposures", pattern="^(exposures|seasons|difference)$",
+    mode: str = Query("exposures", pattern="^(exposures|seasons|difference|tracked)$",
                       description="exposures: one frame per exposure; seasons: one combined frame per visit; "
-                                  "difference: each later visit minus the first"),
+                                  "difference: each later visit minus the first; tracked: each visit combined "
+                                  "on an object moving with the given motion, then all visits together"),
+    pm_ra: float = Query(0.0, ge=-config.MAX_PM_MAS, le=config.MAX_PM_MAS,
+                         description="tracked only: motion in right ascension times cos(dec), mas/yr"),
+    pm_dec: float = Query(0.0, ge=-config.MAX_PM_MAS, le=config.MAX_PM_MAS,
+                          description="tracked only: motion in declination, mas/yr"),
+    parallax: float = Query(0.0, ge=0, le=1000, description="tracked only: parallax, mas"),
 ):
     """Frame list for a position. The first call starts the work and returns
     {"status": "working", ...}; repeat the same call until status is "done"."""
-    key = pipeline.request_key(ra, dec, fov, band, mode)
+    track = None
+    if mode == "tracked":
+        if not (pm_ra or pm_dec or parallax):
+            raise HTTPException(422, "The tracked view needs a motion (pm_ra, pm_dec or parallax).")
+        track = {"pm_ra": round(pm_ra, 1), "pm_dec": round(pm_dec, 1), "parallax": round(parallax, 2),
+                 "epoch": config.MARKER_EPOCH}
+    key = pipeline.request_key(ra, dec, fov, band, mode, track)
     path = config.find(f"frames/{key}/result.json")
     if path:
         return json.loads(path.read_text())
@@ -69,7 +81,7 @@ def frames(
         if not job:
             job = _jobs[key] = {"status": "working", "key": key, "stage": "queued", "done": 0, "total": 0,
                                 "message": "Starting"}
-            threading.Thread(target=_run, args=(key, (ra, dec, fov, band, mode)), daemon=True).start()
+            threading.Thread(target=_run, args=(key, (ra, dec, fov, band, mode), track), daemon=True).start()
     return job
 
 

@@ -24,6 +24,7 @@ export default function Viewer({ result }: { result: Result }) {
   const [playing, setPlaying] = useState(true);
   const stacked = result.request.mode !== "exposures";
   const diff = result.request.mode === "difference";
+  const tracked = result.request.mode === "tracked";
   const [fps, setFps] = useState(stacked ? 1 : 4);
   const [marker, setMarker] = useState(true);
   const [showGaia, setShowGaia] = useState(true);
@@ -104,7 +105,7 @@ export default function Viewer({ result }: { result: Result }) {
       }
       ctx.stroke();
     }
-    if (showGaia && gaia && frame) {
+    if (showGaia && gaia && frame && !tracked) {
       // Gaia stars, moved to this frame's date. Fast movers are drawn in amber with their speed.
       const half = (grid.size_px * grid.scale_arcsec) / 2;
       let plain = 0;
@@ -145,7 +146,7 @@ export default function Viewer({ result }: { result: Result }) {
     ctx.stroke();
     ctx.fillText("N", s - 37, 28);
     ctx.fillText("E", s - 96, 85);
-  }, [index, loaded, marker, grid, showGaia, gaia, frame, ra0, dec0]);
+  }, [index, loaded, marker, grid, showGaia, gaia, frame, ra0, dec0, tracked]);
 
   if (!frame) return null;
   const colour = SEASON_COLOURS[frame.season % SEASON_COLOURS.length];
@@ -164,6 +165,10 @@ export default function Viewer({ result }: { result: Result }) {
             {stacked && frame.time_start && frame.time_end ? dateRange(frame.time_start, frame.time_end) : niceDate(frame.time)}
             {diff && frame.minus ? (
               <span className="text-slate-200"> minus {dateRange(frame.minus.time_start, frame.minus.time_end)}</span>
+            ) : tracked ? (
+              <span className="text-slate-200">
+                {frame.all_visits ? " · all visits" : ""} · {frame.n_exposures} exposures, following the motion
+              </span>
             ) : stacked ? (
               <span className="text-slate-200"> · {frame.n_exposures} exposures combined</span>
             ) : (
@@ -207,13 +212,15 @@ export default function Viewer({ result }: { result: Result }) {
             Marker
           </label>
           <label className="flex items-center gap-1.5 text-slate-400">
-            <input type="checkbox" checked={showGaia} onChange={(e) => setShowGaia(e.target.checked)} className="accent-emerald-400" />
+            <input type="checkbox" checked={showGaia && !tracked} disabled={tracked} onChange={(e) => setShowGaia(e.target.checked)} className="accent-emerald-400" />
             Gaia stars
           </label>
         </div>
         <p className="mt-2 text-xs text-slate-500">Space plays or pauses. Left and right arrows step one frame.</p>
         <p className="mt-1 text-xs text-slate-500">
-          {gaia === undefined
+          {tracked
+            ? "Gaia stars are not marked in this view, because the frames follow the object rather than the sky."
+            : gaia === undefined
             ? "Loading known stars from Gaia…"
             : gaia === null
               ? "The Gaia star catalogue could not be reached, so known stars are not marked."
@@ -246,7 +253,11 @@ export default function Viewer({ result }: { result: Result }) {
           </ul>
           {seasons.length > 1 && (
             <p className="mt-2 text-xs text-slate-500">
-              {diff
+              {tracked
+                ? result.track?.sky_removed
+                  ? `Each frame is one visit, shifted so the object stays on the centre, with the fixed sky from the other visits subtracted; the last frame combines every visit. Grey means nothing there. Something real moving at this rate is a bright spot on the centre in every frame. It moves ${result.track.moved_arcsec.toFixed(1)}″ across these dates.`
+                  : `Each frame is one visit, shifted so the object stays on the centre; the last frame combines every visit. Something moving at this rate stays put while the stars around it shift. It moves only ${(result.track?.moved_arcsec ?? 0).toFixed(1)}″ across these dates.`
+                : diff
                 ? "Each frame is a later visit minus the first visit. Grey means no change. Something that moved leaves a dark spot where it was and a bright spot where it is now. Bright stars leave small rings, because each visit samples slightly different wavelengths and pixel positions."
                 : stacked
                 ? "Each frame is one visit, with all its exposures combined into a deeper image. Anything that jumps from frame to frame has moved between visits."
@@ -270,7 +281,9 @@ export default function Viewer({ result }: { result: Result }) {
                 <dd>
                   {diff && frame.minus
                     ? `${frame.n_exposures - frame.minus.n_exposures} exposures, minus ${frame.minus.n_exposures} from the first visit`
-                    : `${frame.n_exposures} exposures (median)`}
+                    : tracked
+                      ? `${frame.n_exposures} exposures (median), each shifted to follow the motion`
+                      : `${frame.n_exposures} exposures (median)`}
                 </dd>
               </>
             )}

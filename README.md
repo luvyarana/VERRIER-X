@@ -17,6 +17,7 @@ Try it on a fast-moving star: [Barnard's Star](https://frontend-ivory-one-19.ver
 - Lines the images up north-up on one grid, so stars stay on the same pixel from frame to frame.
 - Combines each visit's exposures into one deeper frame and blinks between visits ("Visits combined"), or plays every exposure as a movie coloured by observing season. Anything that jumps between visits has moved.
 - Subtracts the first visit from each later one ("Difference"), so still stars cancel and a moving object shows as a dark spot next to a bright one.
+- Follows a moving object ("Follow motion"): given its motion and parallax, or found by name, every exposure is shifted so the object stays on the centre, then each visit and all visits together are combined. Fixed stars drift, or cancel when the object moves at least two pixels between visits, so a faint mover adds up across the whole data set.
 - Lets you pick one of the six SPHEREx detectors (0.75 to 5.0 microns) and labels every frame with its date and wavelength.
 - Marks known stars from ESA's Gaia DR3 catalogue, each moved to the date of the frame. A fast star's marker travels with it; something that moves with no marker is not in Gaia.
 - Lists the quality flags in each frame with what they mean and how much of the field they cover, and links to the original file.
