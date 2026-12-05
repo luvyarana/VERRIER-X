@@ -122,7 +122,7 @@ Code: `backend/app/`. Tests: `backend/tests/` (16 offline tests). Alignment chec
 
 - The quick-pick positions were recomputed for epoch 2026.0 (see `docs/targets.md` §0). The old ones were off by 8.4″ (Barnard's Star), 12.5″ (Epsilon Indi B) and 31.5″ (WISE 0855).
 - IRSA's search returned 502 errors while the starter cache was rebuilt, so the exposure lists found at the old positions were reused for the new ones. The positions differ by at most 32″ and each exposure covers 3.5°, so the lists should be the same apart from exposures whose edge falls between the two positions.
-- At the corrected position, WISE 0855 shows up in combined visits in detectors 5 and 6 at 10–17σ, moving about 8″ west in a year, blended with a fixed background star 4.6″ away. `docs/evidence/wise0855_detectors.png` shows panels 2.8 arcminutes wide (rows: detector 6, 5, 3; columns: visits in time order). The star is the bright central object in the detector-3 row.
+- At the corrected position, WISE 0855 shows up in combined visits in detectors 5 and 6 at 10–17σ, moving about 8″ west in a year, blended with a fixed background star 4.6″ away. (5 December 2026: forced PSF photometry supersedes the 10–17σ peak values: 7σ in detector 5 and 11.5σ in detector 6 after a null test, with the star, Gaia DR3 5756956644387831296 at 6.7″, fitted separately. See `docs/targets.md` §6.3.1.) `docs/evidence/wise0855_detectors.png` shows panels 2.8 arcminutes wide (rows: detector 6, 5, 3; columns: visits in time order). The star is the bright central object in the detector-3 row.
 
 ## 10. Gaia overlay (V12, 2026-11-15)
 

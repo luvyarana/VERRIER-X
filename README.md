@@ -38,7 +38,7 @@ A new data release is added by editing one list in `backend/app/config.py`. The 
 
 ## Does it work?
 
-See [docs/demo-script.md](docs/demo-script.md) for the five test targets. In short: Barnard's Star and Epsilon Indi B visibly move by the expected amounts; RW Aurigae and R Draconis stay put; WISE 0855 is invisible in single exposures but is probably detected, blended with a background star, once each visit's exposures are combined. The catalogue values and predictions are in [docs/targets.md](docs/targets.md).
+See [docs/demo-script.md](docs/demo-script.md) for the five test targets. In short: Barnard's Star and Epsilon Indi B visibly move by the expected amounts; RW Aurigae and R Draconis stay put; WISE 0855 is invisible in single exposures, but forced PSF photometry on the original pixels detects it at 7σ and 11.5σ in the 3.8–5.0 µm detectors, moving as predicted and separated from a background star ([docs/targets.md](docs/targets.md) §6.3.1). The catalogue values and predictions are in [docs/targets.md](docs/targets.md).
 
 More detail: [docs/data-notes.md](docs/data-notes.md) (data and measurements) and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) (plan).
 
