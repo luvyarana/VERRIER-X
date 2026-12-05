@@ -20,12 +20,24 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], a
 
 _jobs: dict[str, dict] = {}
 _lock = threading.Lock()
+# Requests are built MAX_JOBS at a time. Building one holds its frames in memory, so two
+# at once on a small server (Render's free plan has 512 MB) is how it ran out of memory.
+_slots = threading.BoundedSemaphore(config.MAX_JOBS)
+
+BUSY = ("The server is busy with other positions right now. Please try again in a minute; "
+        "the five example targets still load at once.")
 
 
 def _run(key: str, args: tuple) -> None:
     def progress(**update):
         _jobs[key].update(update)
 
+    with _slots:
+        progress(stage="starting", message="Starting")
+        _build(key, args, progress)
+
+
+def _build(key: str, args: tuple, progress) -> None:
     try:
         result = pipeline.build_frames(*args, progress=progress)
         with _lock:
@@ -67,8 +79,12 @@ def frames(
             del _jobs[key]  # failures and incomplete answers are reported once; the next call tries again
             return job
         if not job:
+            waiting = sum(j["status"] == "working" for j in _jobs.values())
+            if waiting >= config.MAX_JOBS + config.MAX_QUEUED_JOBS:
+                return {"status": "error", "message": BUSY}
             job = _jobs[key] = {"status": "working", "key": key, "stage": "queued", "done": 0, "total": 0,
-                                "message": "Starting"}
+                                "message": "Waiting for another position to finish" if waiting >= config.MAX_JOBS
+                                else "Starting"}
             threading.Thread(target=_run, args=(key, (ra, dec, fov, band, mode)), daemon=True).start()
     return job
 

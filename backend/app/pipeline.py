@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import numpy as np
@@ -10,6 +11,10 @@ from astropy.time import Time
 from . import align, archive, config, prepare, render
 
 _pool = ThreadPoolExecutor(config.WORKERS)
+# Cleaning and resampling, which need the memory, run COMPUTE_WORKERS at a time, and at
+# most IN_FLIGHT raw cutouts exist at once (downloading or waiting to be cleaned).
+_compute = threading.BoundedSemaphore(config.COMPUTE_WORKERS)
+_in_flight = threading.BoundedSemaphore(max(config.IN_FLIGHT, config.COMPUTE_WORKERS))
 
 
 def request_key(ra: float, dec: float, fov: float, band: int, mode: str) -> str:
@@ -132,22 +137,25 @@ def difference(later: dict, first: dict) -> dict:
 
 
 def _one_frame(exposure, ra, dec, half, grid, size):
-    cut = archive.fetch_cutout(exposure, ra, dec, half)
-    clean, stats = prepare.prepare(cut["image"], cut["flags"])
-    aligned = align.align(clean, archive.cutout_wcs(cut), grid, size)
-    x0, _, y0, _ = cut["box"]
-    tx, ty = int(round(cut["target_xy"][0])) - x0, int(round(cut["target_xy"][1])) - y0
-    inside = 0 <= ty < cut["flags"].shape[0] and 0 <= tx < cut["flags"].shape[1]
-    return {
-        "exposure": exposure,
-        "image": aligned,
-        "coverage": float(np.mean(np.isfinite(aligned))),
-        "target_flags": prepare.flag_names(int(cut["flags"][ty, tx])) if inside else [],
-        "flag_fractions": prepare.flag_fractions(cut["flags"]),
-        "cached": cut["cached"],
-        **{k: cut[k] for k in ("mjd", "date", "wavelength_um", "bandwidth_um")},
-        **stats,
-    }
+    with _in_flight:
+        cut = archive.fetch_cutout(exposure, ra, dec, half)
+        with _compute:
+            clean, stats = prepare.prepare(cut["image"], cut["flags"])
+            aligned = align.align(clean, archive.cutout_wcs(cut), grid, size)
+            del clean
+        x0, _, y0, _ = cut["box"]
+        tx, ty = int(round(cut["target_xy"][0])) - x0, int(round(cut["target_xy"][1])) - y0
+        inside = 0 <= ty < cut["flags"].shape[0] and 0 <= tx < cut["flags"].shape[1]
+        return {
+            "exposure": exposure,
+            "image": aligned,
+            "coverage": float(np.mean(np.isfinite(aligned))),
+            "target_flags": prepare.flag_names(int(cut["flags"][ty, tx])) if inside else [],
+            "flag_fractions": prepare.flag_fractions(cut["flags"]),
+            "cached": cut["cached"],
+            **{k: cut[k] for k in ("mjd", "date", "wavelength_um", "bandwidth_um")},
+            **stats,
+        }
 
 
 def build_frames(ra: float, dec: float, fov: float, band: int, mode: str = "exposures", progress=None) -> dict:
@@ -203,7 +211,7 @@ def build_frames(ra: float, dec: float, fov: float, band: int, mode: str = "expo
         noise = noise or 1.0
         low, high, soft = -12 * noise, 12 * noise, 2 * noise
     else:
-        low, high, soft = render.stretch_limits([i["image"] for i in items], noise)
+        low, high, soft = render.stretch_limits([i["image"] for i in items], noise, config.STRETCH_SAMPLE)
     out_dir.mkdir(parents=True, exist_ok=True)
     listing = []
     for i, item in enumerate(items):
