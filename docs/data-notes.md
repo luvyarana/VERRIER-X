@@ -153,3 +153,13 @@ Code: `backend/app/`. Tests: `backend/tests/` (16 offline tests). Alignment chec
 - IRSA's search was answering again (23–26 s per query). A brand-new position (Wolf 359) loaded end to end on the public backend in 104 s: 45 exposures in 3 visits.
 - Name lookup now returns the position at epoch 2026.0 rather than today's date, and a result within 2″ of a stored test target is moved onto it. Looking up "Barnard's Star", "Epsilon Indi B", "WISE 0855", "RW Aurigae" or "R Draconis" therefore loads the stored frames at once, without IRSA.
 - A scheduled GitHub job asks for the backend's health page every 10 minutes so that Render's free plan does not put it to sleep.
+
+## CatWISE overlay (2026-12-05)
+
+- `GET /api/catwise?ra=&dec=&fov=` returns up to 400 CatWISE2020 sources brighter than W2 = 16.5 around the position, brightest at 4.6 µm first, from IRSA's TAP service (table `catwise_2020`). Same search circle as the Gaia overlay. Cached on disk under `catwise/`.
+- Positions are the motion-fit positions (`ra_pm`, `dec_pm`) at the catalogue's reference epoch, MJD 57170 (2015.405). Motions (`pmra`, `pmdec`) are converted from arcsec/yr to mas/yr; the RA motion already includes cos δ (Marocco et al. 2021, footnote on notation). If the motion-fit columns are refused, the stationary-fit `ra`, `dec` are used and the response says `"positions": "stationary fit"`.
+- CatWISE motions carry tile-level systematics of a few tens of mas/yr relative to Gaia (Marocco et al. 2021, Table 1). Over the ~11 years from 2015.4 to a 2026 frame that is under 0.5″, a tenth of a SPHEREx pixel, so no correction is applied.
+- The page draws only CatWISE sources with no Gaia star within 3″ (both moved to 2016.0), as violet diamonds. Sources with W1−W2 ≥ 1, or with W2 but no W1, are labelled with their colour; sources faster than 0.2″/yr are labelled with their speed. At most 40 unlabelled diamonds are drawn.
+- Not checked against the live service from the development machine: IRSA's TAP host was not reachable from there on 5 December. The parser, unit conversion, caching and fallback are covered by offline tests (`tests/test_catwise.py`). The table and column names follow IRSA's CatWISE column descriptions and its VO registry entry.
+- Not yet in the starter cache, so the first view of each stored target asks IRSA once.
+

@@ -79,11 +79,37 @@ export async function getGaia(ra: number, dec: number, fov: number, signal: Abor
   }
 }
 
+export type CatwiseSource = { id: string; ra: number; dec: number; pmra: number; pmdec: number; w1: number | null; w2: number | null };
+export type Catwise = { epoch: number; sources: CatwiseSource[] };
+
+/** CatWISE2020 infrared sources around a position (2015.405 positions, motions in mas/yr). Null if unavailable. */
+export async function getCatwise(ra: number, dec: number, fov: number, signal: AbortSignal): Promise<Catwise | null> {
+  try {
+    const res = await fetch(`${API_URL}/api/catwise?ra=${ra}&dec=${dec}&fov=${fov}`, { signal });
+    if (!res.ok) return null;
+    const body = await res.json();
+    return { epoch: body.epoch, sources: body.sources };
+  } catch {
+    return null;
+  }
+}
+
 const RAD = Math.PI / 180;
 
-/** Where a Gaia star is at a given date, as offsets in arcseconds (east, north) from the field centre. */
-export function starOffset(star: GaiaStar, mjd: number, ra0: number, dec0: number): [number, number] {
-  const years = 2000 + (mjd - 51544.5) / 365.25 - 2016.0;
+/** The MJD of a decimal year, for moving catalogue positions to a common date. */
+export function mjdOfYear(year: number): number {
+  return 51544.5 + (year - 2000) * 365.25;
+}
+
+type Moving = { ra: number; dec: number; pmra: number; pmdec: number };
+
+/**
+ * Where a catalogue source is at a given date, as offsets in arcseconds (east, north) from the
+ * field centre. `epoch` is the decimal year of the catalogue position: 2016.0 for Gaia DR3,
+ * 2015.405 for CatWISE2020. Motions are in mas/yr with cos(dec) already applied to RA.
+ */
+export function starOffset(star: Moving, mjd: number, ra0: number, dec0: number, epoch = 2016.0): [number, number] {
+  const years = 2000 + (mjd - 51544.5) / 365.25 - epoch;
   const dec = star.dec + (star.pmdec * years) / 3.6e6;
   const ra = star.ra + (star.pmra * years) / 3.6e6 / Math.cos(star.dec * RAD);
   const da = (ra - ra0) * RAD, d = dec * RAD, d0 = dec0 * RAD;

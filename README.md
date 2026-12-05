@@ -19,6 +19,7 @@ Try it on a fast-moving star: [Barnard's Star](https://frontend-ivory-one-19.ver
 - Subtracts the first visit from each later one ("Difference"), so still stars cancel and a moving object shows as a dark spot next to a bright one.
 - Lets you pick one of the six SPHEREx detectors (0.75 to 5.0 microns) and labels every frame with its date and wavelength.
 - Marks known stars from ESA's Gaia DR3 catalogue, each moved to the date of the frame. A fast star's marker travels with it; something that moves with no marker is not in Gaia.
+- Marks infrared sources from CatWISE2020 that Gaia does not list, also moved to each frame's date. Very red sources (W1−W2 ≥ 1, or no W1 detection) and fast ones are labelled, because that is what a cold brown dwarf such as WISE 0855−0714 looks like: invisible to Gaia, bright at 4.6 µm.
 - Lists the quality flags in each frame with what they mean and how much of the field they cover, and links to the original file.
 - Keeps the position in the link, so a view can be shared.
 
@@ -73,6 +74,8 @@ SPHEREx Quick Release 3 spectral images: DOI [10.26131/IRSA662](https://doi.org/
 This research has made use of the NASA/IPAC Infrared Science Archive, which is funded by the National Aeronautics and Space Administration and operated by the California Institute of Technology.
 
 This work has made use of data from the European Space Agency (ESA) mission Gaia (https://www.cosmos.esa.int/gaia), processed by the Gaia Data Processing and Analysis Consortium (DPAC). The Gaia catalogue is read through the TAP service of the German Astrophysical Virtual Observatory (GAVO).
+
+This publication makes use of data products from CatWISE2020 (Marocco et al. 2021, ApJS 253, 8), DOI [10.26131/IRSA551](https://doi.org/10.26131/IRSA551), read through IRSA's TAP service. CatWISE is based on data from the Wide-field Infrared Survey Explorer (WISE) and NEOWISE, which are projects of the Jet Propulsion Laboratory/California Institute of Technology, funded by NASA.
 
 Object names are resolved with the Sesame service of the Centre de Données astronomiques de Strasbourg (CDS), which queries the SIMBAD database.
 

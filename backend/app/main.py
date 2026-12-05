@@ -97,6 +97,19 @@ def gaia(
         raise HTTPException(503, str(exc))
 
 
+@app.get("/api/catwise")
+def catwise(
+    ra: float = Query(..., ge=0, le=360),
+    dec: float = Query(..., ge=-90, le=90),
+    fov: float = Query(config.FOV_DEFAULT_ARCMIN, ge=config.FOV_MIN_ARCMIN, le=config.FOV_MAX_ARCMIN),
+):
+    """CatWISE2020 infrared sources around a position: MJD 57170 positions, motions in mas/yr."""
+    try:
+        return overlays.catwise_sources(ra, dec, fov)
+    except ArchiveError as exc:
+        raise HTTPException(503, str(exc))
+
+
 @app.get("/api/frame/{key}/{name}.png")
 def frame(key: str, name: str):
     if not re.fullmatch(r"[0-9a-f]{16}", key) or not re.fullmatch(r"\d{3}", name):
