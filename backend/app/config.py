@@ -58,7 +58,18 @@ FOV_MIN_ARCMIN, FOV_MAX_ARCMIN, FOV_DEFAULT_ARCMIN = 2.0, 60.0, 10.0
 
 MAX_EXPOSURES = 72             # most frames returned for one request
 MIN_COVERAGE = 0.5             # drop frames that cover less than this share of the field
-WORKERS = 16                   # cutouts downloaded at once
+WORKERS = 16                   # cutouts downloaded at once (waiting on the network costs no memory)
+# Cutouts cleaned and resampled at once. Each one needs up to about 90 MB while it is worked
+# on (60-arcminute field), so this, not WORKERS, sets the peak memory. 1 suits a small server
+# such as Render's free plan (512 MB, a fraction of one CPU); raise it on a bigger machine.
+COMPUTE_WORKERS = int(os.environ.get("VERRIER_COMPUTE_WORKERS", 1))
+# Cutouts held at once, downloaded or waiting to be cleaned. Without this limit, downloads
+# that finish faster than the cleaning pile up (about 6 MB each at 60 arcminutes).
+IN_FLIGHT = int(os.environ.get("VERRIER_IN_FLIGHT", 6))
+# Requests built at once, and how many more may wait in line before new ones are turned away.
+MAX_JOBS = int(os.environ.get("VERRIER_MAX_JOBS", 1))
+MAX_QUEUED_JOBS = int(os.environ.get("VERRIER_MAX_QUEUED_JOBS", 8))
+STRETCH_SAMPLE = 1_000_000     # pixel values sampled to set the shared brightness scale (4 MB)
 SEASON_GAP_DAYS = 30           # a longer gap starts a new season
 
 PIPELINE_VERSION = "1"         # bump to invalidate cached frames
