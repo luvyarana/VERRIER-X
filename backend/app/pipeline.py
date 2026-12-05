@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import numpy as np
@@ -15,6 +16,13 @@ _pool = ThreadPoolExecutor(config.WORKERS)
 def request_key(ra: float, dec: float, fov: float, band: int, mode: str) -> str:
     text = f"{ra:.5f}_{dec:.5f}_{fov:.2f}_{band}_{mode}_{config.PIPELINE_VERSION}"
     return hashlib.sha1(text.encode()).hexdigest()[:16]
+
+
+def exposure_fingerprint(exposures: list[dict], band: int) -> str:
+    """Short hash of the exposures available in one detector. It changes when a data
+    release adds (or reprocesses away) exposures of the position."""
+    ids = sorted(e["id"] for e in exposures if e["detector"] == band)
+    return hashlib.sha1(",".join(ids).encode()).hexdigest()[:12]
 
 
 def result_path(key: str):
@@ -185,6 +193,7 @@ def build_frames(ra: float, dec: float, fov: float, band: int, mode: str = "expo
     if chosen and failed == len(chosen):
         raise archive.ArchiveError("None of the exposures could be downloaded. Please try again.")
 
+    fingerprint = exposure_fingerprint(found["exposures"], band)
     progress(stage="render", message="Rendering frames")
     frames.sort(key=lambda f: f["mjd"])
     seasons = assign_seasons([f["mjd"] for f in frames])
@@ -210,7 +219,9 @@ def build_frames(ra: float, dec: float, fov: float, band: int, mode: str = "expo
         image = item.pop("image")
         png = render.to_png_signed(image, high, soft) if signed else render.to_png(image, low, high, soft)
         (out_dir / f"{i:03d}.png").write_bytes(png)
-        listing.append({"index": i, **item, "png_url": f"/api/frame/{key}/{i:03d}.png"})
+        # The fingerprint in the address makes browsers fetch new images after a rebuild,
+        # although the frame files are served as never changing.
+        listing.append({"index": i, **item, "png_url": f"/api/frame/{key}/{i:03d}.png?v={fingerprint}"})
     season_list = [
         {"index": s, "start": group[0]["date"][:10], "end": group[-1]["date"][:10], "frames": len(group)}
         for s in sorted(set(seasons))
@@ -224,6 +235,8 @@ def build_frames(ra: float, dec: float, fov: float, band: int, mode: str = "expo
         "stretch": {"low": low, "high": high, "unit": "MJy/sr", "scale": "asinh", "signed": signed},
         "exposures_per_detector": per_detector,
         "exposures_in_band": len(in_band),
+        "exposure_fingerprint": fingerprint,
+        "checked_at": round(time.time()),
         "downloaded": downloaded,
         "seasons": season_list,
         "frames": listing,

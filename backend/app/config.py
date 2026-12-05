@@ -49,6 +49,7 @@ def snap_to_known(ra: float, dec: float, tolerance_arcsec: float = 2.0) -> tuple
 
 SEARCH_RADIUS_DEG = 0.003      # the target itself must be inside the exposure
 SEARCH_TTL_DAYS = 7            # how long a cached search result is trusted
+MAX_BACKGROUND_JOBS = 2        # no background re-check of a cached result while this many jobs run
 SEARCH_TRIES = 4
 
 PIXEL_ARCSEC = 6.14            # native SPHEREx pixel size (used for sizing only)
