@@ -34,7 +34,7 @@ Try it on a fast-moving star: [Barnard's Star](https://frontend-ivory-one-19.ver
 3. It subtracts the sky background, repairs unusable pixels, and resamples every cutout onto one north-up grid.
 4. It renders the frames as PNG images with one shared brightness scale and returns them with their dates, wavelengths and flags.
 
-A new data release is added by editing one list in `backend/app/config.py`. The five challenge test targets ship with the backend as a starter cache (`backend/seed/`), so they load at once.
+A new data release is added by editing one list in `backend/app/config.py`. Finished frames are cached; once a cached result is more than a week old, the next request for it still gets it at once while the archive is searched again in the background, and the frames are rebuilt if the exposures have changed. The five challenge test targets ship with the backend as a starter cache (`backend/seed/`), so they load at once.
 
 ## Does it work?
 
