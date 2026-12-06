@@ -1,5 +1,6 @@
 // Set NEXT_PUBLIC_API_URL to override. An empty value falls back to these defaults.
-const DEFAULT_API = process.env.NODE_ENV === "production" ? "https://verrier-x-api.onrender.com" : "http://localhost:8000";
+// In production the default is the site itself: next.config.ts forwards /api/* to the backend.
+const DEFAULT_API = process.env.NODE_ENV === "production" ? "" : "http://localhost:8000";
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || DEFAULT_API).replace(/\/$/, "");
 
 export type Mode = "seasons" | "difference" | "exposures";
