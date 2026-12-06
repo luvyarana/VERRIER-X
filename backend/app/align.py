@@ -12,11 +12,14 @@ def cutout_half_size(fov_arcmin: float) -> int:
     return int(np.ceil(fov_arcmin * 60 / config.PIXEL_ARCSEC / 2 * np.sqrt(2))) + 3
 
 
-def target_grid(ra: float, dec: float, fov_arcmin: float) -> tuple[WCS, int, float]:
-    """Output WCS, its side in pixels, and its pixel size in arcseconds."""
+def target_grid(ra: float, dec: float, fov_arcmin: float, pad_px: int = 0) -> tuple[WCS, int, float]:
+    """Output WCS, its side in pixels, and its pixel size in arcseconds.
+
+    pad_px adds that many pixels on every side, at the same pixel size.
+    """
     fov = fov_arcmin * 60
     scale = max(config.PIXEL_ARCSEC / config.OVERSAMPLE, fov / config.MAX_OUTPUT_PX)
-    size = int(round(fov / scale))
+    size = int(round(fov / scale)) + 2 * pad_px
     w = WCS(naxis=2)
     w.wcs.ctype = ["RA---TAN", "DEC--TAN"]
     w.wcs.crval = [ra, dec]

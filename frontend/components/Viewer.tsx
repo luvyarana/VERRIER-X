@@ -1,10 +1,28 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { API_URL, FLAG_MEANING, getGaia, starOffset, type Frame, type GaiaStar, type Result } from "@/lib/api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { API_URL, FLAG_MEANING, getCatwise, getGaia, mjdOfYear, starOffset, type Catwise, type CatwiseSource, type Frame, type GaiaStar, type Result } from "@/lib/api";
 
 const SEASON_COLOURS = ["#38bdf8", "#fbbf24", "#f472b6", "#4ade80", "#c084fc", "#fb923c"];
 const SPEEDS = [1, 2, 4, 8, 15];
+const MATCH_ARCSEC = 3; // a CatWISE source this close to a Gaia star is taken to be that star
+const RED_W1W2 = 1; // W1-W2 at or above this is very red: a brown dwarf candidate (Kirkpatrick et al. 2011)
+
+/** How red a CatWISE source is, or null when W1 is missing (too faint at 3.4 um: also very red). */
+function w1w2(source: CatwiseSource): number | null {
+  return source.w1 !== null && source.w2 !== null ? source.w1 - source.w2 : null;
+}
+
+/** CatWISE sources with no Gaia star within MATCH_ARCSEC, both moved to 2016.0. */
+function infraredOnly(catwise: Catwise, gaia: GaiaStar[] | null, ra0: number, dec0: number): CatwiseSource[] {
+  if (!gaia) return catwise.sources;
+  const when = mjdOfYear(2016.0);
+  const known = gaia.map((star) => starOffset(star, when, ra0, dec0));
+  return catwise.sources.filter((source) => {
+    const [e, n] = starOffset(source, when, ra0, dec0, catwise.epoch);
+    return !known.some(([ge, gn]) => Math.hypot(ge - e, gn - n) < MATCH_ARCSEC);
+  });
+}
 
 function dateRange(a: string, b: string) {
   return niceDate(a) === niceDate(b) ? niceDate(a) : `${niceDate(a)} – ${niceDate(b)}`;
@@ -24,10 +42,13 @@ export default function Viewer({ result }: { result: Result }) {
   const [playing, setPlaying] = useState(true);
   const stacked = result.request.mode !== "exposures";
   const diff = result.request.mode === "difference";
+  const tracked = result.request.mode === "tracked";
   const [fps, setFps] = useState(stacked ? 1 : 4);
   const [marker, setMarker] = useState(true);
   const [showGaia, setShowGaia] = useState(true);
   const [gaia, setGaia] = useState<GaiaStar[] | null | undefined>(undefined); // undefined: loading, null: unavailable
+  const [showCatwise, setShowCatwise] = useState(true);
+  const [catwise, setCatwise] = useState<Catwise | null | undefined>(undefined);
   const { ra: ra0, dec: dec0, fov_arcmin: fov } = result.request;
 
   // Known stars from ESA's Gaia catalogue, to mark on the image.
@@ -36,6 +57,19 @@ export default function Viewer({ result }: { result: Result }) {
     getGaia(ra0, dec0, fov, abort.signal).then((stars) => !abort.signal.aborted && setGaia(stars));
     return () => abort.abort();
   }, [ra0, dec0, fov]);
+
+  // Infrared sources from CatWISE2020, for what Gaia cannot see (cold brown dwarfs).
+  useEffect(() => {
+    const abort = new AbortController();
+    getCatwise(ra0, dec0, fov, abort.signal).then((found) => !abort.signal.aborted && setCatwise(found));
+    return () => abort.abort();
+  }, [ra0, dec0, fov]);
+
+  // Wait for Gaia to settle (loaded or unavailable) so a Gaia star is never drawn twice.
+  const unseen = useMemo(
+    () => (catwise && gaia !== undefined ? infraredOnly(catwise, gaia, ra0, dec0) : null),
+    [catwise, gaia, ra0, dec0],
+  );
   const ready = loaded >= frames.length;
   const frame: Frame | undefined = frames[Math.min(index, frames.length - 1)];
 
@@ -104,7 +138,7 @@ export default function Viewer({ result }: { result: Result }) {
       }
       ctx.stroke();
     }
-    if (showGaia && gaia && frame) {
+    if (showGaia && gaia && frame && !tracked) {
       // Gaia stars, moved to this frame's date. Fast movers are drawn in amber with their speed.
       const half = (grid.size_px * grid.scale_arcsec) / 2;
       let plain = 0;
@@ -127,6 +161,39 @@ export default function Viewer({ result }: { result: Result }) {
       }
       ctx.lineWidth = 2;
     }
+    if (showCatwise && catwise && unseen && frame && !tracked) {
+      // CatWISE sources that Gaia does not have, as violet diamonds. Very red or fast ones are
+      // labelled: those are the brown dwarf candidates this overlay is for.
+      const half = (grid.size_px * grid.scale_arcsec) / 2;
+      let plain = 0;
+      for (const source of unseen) {
+        const [east, north] = starOffset(source, frame.mjd, ra0, dec0, catwise.epoch);
+        if (Math.abs(east) > half || Math.abs(north) > half) continue;
+        const speed = Math.hypot(source.pmra, source.pmdec) / 1000;
+        const c = w1w2(source);
+        const red = c === null ? source.w2 !== null : c >= RED_W1W2;
+        const notable = red || speed > 0.2;
+        if (!notable && ++plain > 40) continue;
+        const x = s / 2 - east * perArcsec, y = s / 2 - north * perArcsec;
+        const r = notable ? 20 : 8;
+        ctx.strokeStyle = notable ? "#c084fc" : "rgba(192, 132, 252, 0.5)";
+        ctx.lineWidth = notable ? 3 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x, y - r);
+        ctx.lineTo(x + r, y);
+        ctx.lineTo(x, y + r);
+        ctx.lineTo(x - r, y);
+        ctx.closePath();
+        ctx.stroke();
+        if (notable) {
+          const parts = [c === null ? "no W1" : `W1−W2 ${c.toFixed(1)}`];
+          if (speed > 0.2) parts.push(`${speed.toFixed(1)}″/yr`);
+          ctx.fillStyle = "#c084fc";
+          ctx.fillText(`CatWISE: ${parts.join(", ")}`, Math.min(x + 26, s - 300), y + 34);
+        }
+      }
+      ctx.lineWidth = 2;
+    }
     // Scale bar: 1 arcminute, or 5 for wide fields.
     const arcmin = grid.size_px * grid.scale_arcsec > 1500 ? 5 : 1;
     const bar = arcmin * 60 * perArcsec;
@@ -145,7 +212,7 @@ export default function Viewer({ result }: { result: Result }) {
     ctx.stroke();
     ctx.fillText("N", s - 37, 28);
     ctx.fillText("E", s - 96, 85);
-  }, [index, loaded, marker, grid, showGaia, gaia, frame, ra0, dec0]);
+  }, [index, loaded, marker, grid, showGaia, gaia, showCatwise, catwise, unseen, frame, ra0, dec0, tracked]);
 
   if (!frame) return null;
   const colour = SEASON_COLOURS[frame.season % SEASON_COLOURS.length];
@@ -164,6 +231,10 @@ export default function Viewer({ result }: { result: Result }) {
             {stacked && frame.time_start && frame.time_end ? dateRange(frame.time_start, frame.time_end) : niceDate(frame.time)}
             {diff && frame.minus ? (
               <span className="text-slate-200"> minus {dateRange(frame.minus.time_start, frame.minus.time_end)}</span>
+            ) : tracked ? (
+              <span className="text-slate-200">
+                {frame.all_visits ? " · all visits" : ""} · {frame.n_exposures} exposures, following the motion
+              </span>
             ) : stacked ? (
               <span className="text-slate-200"> · {frame.n_exposures} exposures combined</span>
             ) : (
@@ -207,18 +278,31 @@ export default function Viewer({ result }: { result: Result }) {
             Marker
           </label>
           <label className="flex items-center gap-1.5 text-slate-400">
-            <input type="checkbox" checked={showGaia} onChange={(e) => setShowGaia(e.target.checked)} className="accent-emerald-400" />
+            <input type="checkbox" checked={showGaia && !tracked} disabled={tracked} onChange={(e) => setShowGaia(e.target.checked)} className="accent-emerald-400" />
             Gaia stars
+          </label>
+          <label className="flex items-center gap-1.5 text-slate-400">
+            <input type="checkbox" checked={showCatwise && !tracked} disabled={tracked} onChange={(e) => setShowCatwise(e.target.checked)} className="accent-violet-400" />
+            Infrared sources
           </label>
         </div>
         <p className="mt-2 text-xs text-slate-500">Space plays or pauses. Left and right arrows step one frame.</p>
         <p className="mt-1 text-xs text-slate-500">
-          {gaia === undefined
+          {tracked
+            ? "Gaia stars and infrared sources are not marked in this view, because the frames follow the object rather than the sky."
+            : gaia === undefined
             ? "Loading known stars from Gaia…"
             : gaia === null
               ? "The Gaia star catalogue could not be reached, so known stars are not marked."
               : "Green circles are stars in ESA's Gaia catalogue, placed where Gaia says they were on this frame's date. Amber marks a fast-moving star. Something that moves and has no circle is not in Gaia."}
         </p>
+        {!tracked && <p className="mt-1 text-xs text-slate-500">
+          {catwise === undefined
+            ? "Loading infrared sources from CatWISE…"
+            : catwise === null
+              ? "The CatWISE infrared catalogue could not be reached, so infrared-only sources are not marked."
+              : "Violet diamonds are sources in the CatWISE2020 infrared catalogue that Gaia does not list. A label means the source is very red (W1−W2 of 1 or more, or too faint to measure at 3.4 µm) or moving fast: the signature of a cold brown dwarf. Something that moves with neither a circle nor a diamond is in neither catalogue."}
+        </p>}
       </div>
 
       <div className="space-y-5 text-sm">
@@ -246,7 +330,11 @@ export default function Viewer({ result }: { result: Result }) {
           </ul>
           {seasons.length > 1 && (
             <p className="mt-2 text-xs text-slate-500">
-              {diff
+              {tracked
+                ? result.track?.sky_removed
+                  ? `Each frame is one visit, shifted so the object stays on the centre, with the fixed sky from the other visits subtracted; the last frame combines every visit. Grey means nothing there. Something real moving at this rate is a bright spot on the centre in every frame. It moves ${result.track.moved_arcsec.toFixed(1)}″ across these dates.`
+                  : `Each frame is one visit, shifted so the object stays on the centre; the last frame combines every visit. Something moving at this rate stays put while the stars around it shift. It moves only ${(result.track?.moved_arcsec ?? 0).toFixed(1)}″ across these dates.`
+                : diff
                 ? "Each frame is a later visit minus the first visit. Grey means no change. Something that moved leaves a dark spot where it was and a bright spot where it is now. Bright stars leave small rings, because each visit samples slightly different wavelengths and pixel positions."
                 : stacked
                 ? "Each frame is one visit, with all its exposures combined into a deeper image. Anything that jumps from frame to frame has moved between visits."
@@ -270,7 +358,9 @@ export default function Viewer({ result }: { result: Result }) {
                 <dd>
                   {diff && frame.minus
                     ? `${frame.n_exposures - frame.minus.n_exposures} exposures, minus ${frame.minus.n_exposures} from the first visit`
-                    : `${frame.n_exposures} exposures (median)`}
+                    : tracked
+                      ? `${frame.n_exposures} exposures (median), each shifted to follow the motion`
+                      : `${frame.n_exposures} exposures (median)`}
                 </dd>
               </>
             )}

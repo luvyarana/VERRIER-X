@@ -15,7 +15,7 @@ Every 2026.0 position in this sheet was recomputed independently with Astropy (`
 |---|---|---|
 | Barnard's Star | The 2026.0 right ascension was typed as 269.443900°; the correct value is 269.446267° (8.5″ further east). Declination was correct. The star's measured position in the frames agrees with the corrected value. | Corrected below. |
 | Epsilon Indi B | The 2026.0 right ascension was typed as 331.090354°; the correct value is 331.096330° (11.8″ further east). Declination was correct. The object was measured 11–16″ east of the old marker, which confirms the corrected value. | Corrected below. |
-| WISE 0855 | The 2026.0 position here (133.7597°, −7.2422°) is right. The app's old quick-pick was 31.5″ too far east because it assumed the wrong epoch for the catalogue position. | Quick-pick corrected. At the corrected position a source is detected; see §6.3. |
+| WISE 0855 | The 2026.0 position here (133.7597°, −7.2422°) is right. The app's old quick-pick was 31.5″ too far east because it assumed the wrong epoch for the catalogue position. | Quick-pick corrected. At the corrected position it is detected and measured; see §6.3.1. |
 | RW Aurigae | Correct. | None. |
 | R Draconis | The 2026.0 right ascension was typed as 248.161801°; the correct value is 248.167119°. The star moves 0.02″ per year, so it cannot have shifted 8″. The old quick-pick was within 0.5″. | Corrected below. |
 
@@ -111,7 +111,7 @@ $$\Delta \theta_{\text{apparent}} = \sqrt{(\Delta \text{East}_{\text{apparent}})
 |---|---|---|---|---|---|---|---|
 | **Barnard's Star** | `17h 57m 48.498s` (269.452075°) | `+04° 41′ 36.11″` (+4.693364°) | $10.3934 \pm 0.0004$ | $546.98 \pm 0.40$ | $1.83$ | $J=5.24, H=4.83, K=4.52$ | Saturated core; moves northward by $\sim 1.67$ native px/yr ($5.0$ disp px) with measurable E–W parallax swing. |
 | **Epsilon Indi B** | `22h 04m 10.520s` (331.043833°) | `-56° 46′ 58.00″` (-56.782778°) | $4.6842 \pm 0.0042$ | $270.66 \pm 0.69$ | $3.70$ | $J=11.91, H=11.31, K=11.21$ | Tight binary (Ba+Bb) unresolved by SPHEREx; moves southeast by $\sim 0.76$ native px/yr ($2.3$ disp px). |
-| **WISE 0855** | `08h 55m 10.832s` (133.795131°) | `-07° 14′ 42.53″` (-7.245146°) | $8.1515 \pm 0.0013$ | $439.00 \pm 2.40$ | $2.28$ | $J\approx 25.0, W1=17.8, W2=14.0$ | Coldest known brown dwarf ($T\approx 250\text{ K}$). Invisible in single exposures; **probably detected** in combined visits at 3.8–5.0 µm, blended with a background star (§6.3). |
+| **WISE 0855** | `08h 55m 10.832s` (133.795131°) | `-07° 14′ 42.53″` (-7.245146°) | $8.1515 \pm 0.0013$ | $439.00 \pm 2.40$ | $2.28$ | $J\approx 25.0, W1=17.8, W2=14.0$ | Coldest known brown dwarf ($T\approx 250\text{ K}$). Invisible in single exposures; **detected** by forced photometry at 3.8–5.0 µm (7σ and 11.5σ after a null test), moving as predicted (§6.3.1). |
 | **RW Aurigae** | `05h 07m 49.570s` (76.956542°) | `+30° 24′ 05.20″` (+30.401444°) | $0.0216 \pm 0.0028$ | $6.406 \pm 0.044$ | $156.1$ | $V=8.5-15.0, J=8.38, K=7.02$ | Classical T Tauri star with irregular dimmings; stationary ($< 0.005$ px/yr); saturated core in Band 2. |
 | **R Draconis** | `16h 32m 40.230s` (248.167625°) | `+66° 45′ 17.90″` (+66.754972°) | $0.0219 \pm 0.0007$ | $1.30 \pm 0.66$ | $\sim 770$ | $V=6.7-13.2, K\approx 3.85$ | Mira pulsating giant ($P=245.6\text{ d}$); stationary ($< 0.005$ px/yr); heavily saturated core wanders 3–6″ artificially. |
 
@@ -255,6 +255,8 @@ Clean, isolated point source of magnitude $\sim 11.2$ in detector 3, completely 
 
 ### 6.3 Detection in SPHEREx at the corrected position (rechecked 15 November 2026)
 
+> **Updated 5 December 2026.** The σ values in the table below are the brightest pixel within 16″ divided by the per-pixel noise of a median image. They overstate the significance, because the brightest of many pixels is picked and neighbouring pixels in a resampled image are not independent. They are superseded by the forced photometry in §6.3.1, which also separates WISE 0855 from the background star. The table is kept as a record.
+
 The first test of this target found nothing, because the app's marker was 31.5″ east of the object. At the corrected 2026.0 position, with each visit's exposures combined (median), a source is present in the two longest-wavelength detectors:
 
 | Detector | Visit | Exposures | Peak within 16″ | Position of peak (east, north of 2026.0 position) |
@@ -269,9 +271,50 @@ The first test of this target found nothing, because the app's marker was 31.5�
 
 In detector 5 the peak moves about 8″ west in one year. WISE 0855 is predicted to move 7.9″ west in that time.
 
-**Caution: this is a probable detection, not a clean one.** A background star sits 4.6″ from the 2026.0 position (4.1″ west, 2.0″ north). It is bright and does not move in detector 3 (1.62–2.42 µm), where WISE 0855 is invisible. In detectors 5 and 6 the two are blended: the source looks elongated to the east in 2025 and round by May 2026, as expected if a moving object is closing on a fixed star. The westward shift of the peak and the excess brightness at 4.4–5.0 µm point to WISE 0855, but the two have not been separated, and no photometry has been done.
+**Caution (15 November; answered in §6.3.1): this is a probable detection, not a clean one.** A background star sits 4.6″ from the 2026.0 position (4.1″ west, 2.0″ north). It is bright and does not move in detector 3 (1.62–2.42 µm), where WISE 0855 is invisible. In detectors 5 and 6 the two are blended: the source looks elongated to the east in 2025 and round by May 2026, as expected if a moving object is closing on a fixed star. The westward shift of the peak and the excess brightness at 4.4–5.0 µm point to WISE 0855, but the two have not been separated, and no photometry has been done.
 
 Corrections to the earlier text of this section: a W2 magnitude of 13.97 corresponds to about 0.44 mJy, not 0.04 mJy; and the sensitivity limits quoted earlier (12.5 and 13.8 mag) were not taken from a SPHEREx reference and have been removed.
+
+#### 6.3.1 Forced PSF photometry (5 December 2026)
+
+Code: `backend/app/photometry.py`. Script: `scripts/v20_wise0855_photometry.py`. Numbers: `docs/wise0855_photometry.json` (every exposure, every null position).
+
+**Method.** Each exposure is fitted on its own 6.15″ pixels, not on a resampled image. The model is a constant sky plus point sources at fixed positions, each drawn with the file's own PSF for that part of the detector (the `EPSF` extension). The sources are WISE 0855, placed where its proper motion and parallax (Luhman 2014, §6.1) put it at that exposure's time, and every Gaia DR3 star with G < 17 in the 11 × 11 pixel box, moved to the same date. Pixels are weighted by the file's `VARIANCE`, and flagged pixels are left out. The same fit is made at 16 empty-sky positions 31–52″ away in every exposure (the null test). If the error bars are right, the null signal-to-noise ratios scatter around 0 with spread 1; their measured spread is used to scale down the target's significance. Exposures are combined by inverse-variance weighting, with the error scaled up when they scatter more than their error bars allow.
+
+**Result.**
+
+| Detector | Exposures | Flux, all visits | S/N after null test | Null S/N spread | Δχ², held still − moving | Δχ², absent − moving |
+|---|---|---|---|---|---|---|
+| 6 (4.42–5.00 µm) | 45 | 0.493 ± 0.032 mJy | 11.5 | 1.36 | +73 | +482 |
+| 5 (3.82–4.42 µm) | 48 | 0.289 ± 0.027 mJy | 7.0 | 1.51 | +174 | +686 |
+| 3 (1.63–2.41 µm) | 45 | −0.015 ± 0.005 mJy | −1.5 | 1.80 | +3.5 | +23 |
+
+Δχ² is summed over exposures and divided by the median reduced χ² of the fits.
+
+Because SPHEREx's filter changes wavelength across the detector, each exposure sees the target at a different wavelength. Combined in wavelength bins, detectors 5 and 6 give a coarse spectrum:
+
+| Wavelength | Exposures | Flux | S/N after null test |
+|---|---|---|---|
+| 3.82–3.97 µm | 9 | 0.103 ± 0.023 mJy | 2.9 |
+| 3.97–4.12 µm | 12 | 0.189 ± 0.022 mJy | 5.8 |
+| 4.12–4.26 µm | 16 | 0.409 ± 0.025 mJy | 11.0 |
+| 4.26–4.41 µm | 11 | 0.586 ± 0.031 mJy | 12.5 |
+| 4.42–4.56 µm | 10 | 0.605 ± 0.052 mJy | 8.5 |
+| 4.56–4.71 µm | 11 | 0.582 ± 0.051 mJy | 8.4 |
+| 4.71–4.86 µm | 11 | 0.445 ± 0.073 mJy | 4.5 |
+| 4.86–5.00 µm | 13 | 0.318 ± 0.045 mJy | 5.2 |
+
+**What this shows.**
+
+1. **It is detected.** At 7σ in detector 5 and 11.5σ in detector 6 after the null-test correction (10.5σ and 15.6σ before it).
+2. **It moves as predicted.** Placing it at the moving position fits better than holding it still at its mean position, by Δχ² = 174 in detector 5 and 73 in detector 6. Leaving it out fits far worse (Δχ² = 686 and 482).
+3. **Its brightness is right.** 0.49 mJy at 4.42–5.00 µm, against about 0.44 mJy for W2 = 13.97 (the bands are not identical).
+4. **Its spectrum has the expected shape.** The flux rises six-fold from 3.9 to 4.4 µm, peaks at 4.4–4.7 µm and halves by 4.9 µm: the 4–5 µm window through which a 250 K object radiates. Within each bin the reduced χ² is 0.6–2.2, so the large scatter between exposures of one visit (reduced χ² 5–8) is the spectrum, not bad error bars. The per-visit numbers in the JSON mix wavelengths and should not be read as a light curve.
+5. **It is not seen at 1.6–2.4 µm** (detector 3), as expected for H ≈ 23.8. The null test is poor there (spread 1.8, median −1.2, one null position at 18.8σ) because at 2 µm many stars fainter than G = 17 are not in the model; the small negative flux comes from that bias.
+
+**The background star** is Gaia DR3 5756956644387831296 (G = 16.3). Gaia puts it 6.7″ from the 2026.0 position (5.4″ west, 3.9″ north); the 4.6″ above was read off the image. It is in every fit at its Gaia position, so its light is not counted as WISE 0855's.
+
+**Limits.** The flux scale rests on the files' MJy/sr calibration, the pixel solid angle from the WCS and a PSF normalised to unit sum; it has not been checked against stars of known brightness, so the W2 comparison is the only check. Δχ² values assume Gaussian errors, which the null test shows are about 1.4 times too small.
 
 ### 6.4 Seasonal Movement Predictions (Detector 6: 4.42–5.00 µm)
 Observed epochs extracted from `backend/seed/frames/74bd1e1499d2b8d3/result.json`:
@@ -286,7 +329,7 @@ Observed epochs extracted from `backend/seed/frames/74bd1e1499d2b8d3/result.json
 | **Total Baseline (S0 → S2)** | **2025-05-05 → 2026-04-26** | **0.973** | **7.931″** | **1.292 / 3.875** | **7.940″** | **1.293 / 3.880** | **275.0° (W)** |
 
 **What a viewer should expect:**
-Nothing in single exposures. In the "Visits combined" view with the 4.42–5.00 µm or 3.82–4.42 µm detector, a faint source appears at the marker and shifts west between visits. It is blended with a fixed background star 4.6″ away, so treat it as a probable detection (§6.3).
+Nothing in single exposures. In the "Visits combined" view with the 4.42–5.00 µm or 3.82–4.42 µm detector, a faint source appears at the marker and shifts west between visits. It is blended with a fixed background star 6.7″ away in the image, but forced photometry separates the two and detects WISE 0855 at 7–11.5σ, moving as predicted (§6.3.1).
 
 ---
 
