@@ -245,7 +245,7 @@ During the rigorous scientific audit and verification process, four specific def
 
 ### Defect Report 4: Absence of Shift-and-Stack Integration for Faint Motion Candidates
 
-> **Partly addressed on 15 November 2026.** Per-visit median stacking ("Visits combined") is now built, and it was enough to show a probable WISE 0855 detection. Shifting frames along a trial motion before stacking is still not built.
+> **Partly addressed on 15 November 2026.** Per-visit median stacking ("Visits combined") is now built, and it was enough to show a probable WISE 0855 detection. Shifting frames along a given motion before stacking was added on 5 December 2026 as the "Follow motion" view (`docs/data-notes.md` §14); searching over many trial motions for unknown objects is still not built.
 - **Component:** `backend/app/pipeline.py` (Feature Request / Scientific Enhancement)
 - **Severity:** Low (Functional Enhancement)
 - **Description:**  
