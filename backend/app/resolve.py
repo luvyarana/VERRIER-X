@@ -43,11 +43,13 @@ def _tag(xml: str, name: str) -> float | None:
 
 
 def parse_sesame(xml: str) -> dict:
-    """Position (deg, epoch 2000) and proper motion (mas/yr) from a Sesame XML answer."""
+    """Position (deg, epoch 2000), proper motion (mas/yr) and parallax (mas) from a Sesame XML answer."""
     ra, dec = _tag(xml, "jradeg"), _tag(xml, "jdedeg")
     if ra is None or dec is None:
         raise NotFound
-    return {"ra_j2000": ra, "dec_j2000": dec, "pm_ra": _tag(xml, "pmRA") or 0.0, "pm_dec": _tag(xml, "pmDE") or 0.0}
+    plx = re.search(r"<plx>\s*<v>\s*([-+0-9.eE]+)\s*</v>", xml)
+    return {"ra_j2000": ra, "dec_j2000": dec, "pm_ra": _tag(xml, "pmRA") or 0.0, "pm_dec": _tag(xml, "pmDE") or 0.0,
+            "parallax": max(0.0, float(plx.group(1))) if plx else 0.0}
 
 
 def move_to(found: dict, year: float) -> dict:

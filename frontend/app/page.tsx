@@ -2,24 +2,27 @@
 
 import { useEffect, useState } from "react";
 import Viewer from "@/components/Viewer";
-import { DETECTORS, getFrames, resolveName, type Mode, type Query, type Result, type Working } from "@/lib/api";
+import { DETECTORS, getFrames, hasMotion, queryUrl, resolveName, type Mode, type Motion, type Query, type Result, type Working } from "@/lib/api";
 import { formatDec, formatRa, parseDec, parseRa } from "@/lib/coords";
 
-// Positions of the challenge's test targets at epoch 2026.0 (catalogue position moved by proper motion; see docs/targets.md).
-const TARGETS: { name: string; ra: number; dec: number; band: number }[] = [
-  { name: "Barnard's Star", ra: 269.44627, dec: 4.76819, band: 2 },
-  { name: "Epsilon Indi B", ra: 331.09636, dec: -56.80058, band: 3 },
-  { name: "WISE 0855", ra: 133.75969, dec: -7.24223, band: 6 },
-  { name: "RW Aurigae", ra: 76.9563, dec: 30.4014, band: 2 },
-  { name: "R Draconis", ra: 248.1675, dec: 66.755, band: 2 },
+// Positions of the challenge's test targets at epoch 2026.0 (catalogue position moved by proper motion; see docs/targets.md),
+// with their motion (mas/yr) and parallax (mas) for the "Follow motion" view.
+const TARGETS: { name: string; ra: number; dec: number; band: number; motion: Motion }[] = [
+  { name: "Barnard's Star", ra: 269.44627, dec: 4.76819, band: 2, motion: { pm_ra: -801.6, pm_dec: 10362.4, parallax: 546.98 } },
+  { name: "Epsilon Indi B", ra: 331.09636, dec: -56.80058, band: 3, motion: { pm_ra: 3982.0, pm_dec: -2466.8, parallax: 270.66 } },
+  { name: "WISE 0855", ra: 133.75969, dec: -7.24223, band: 6, motion: { pm_ra: -8123.7, pm_dec: 673.2, parallax: 439.0 } },
+  { name: "RW Aurigae", ra: 76.9563, dec: 30.4014, band: 2, motion: { pm_ra: 7.23, pm_dec: -20.33, parallax: 6.41 } },
+  { name: "R Draconis", ra: 248.1675, dec: 66.755, band: 2, motion: { pm_ra: -20.68, pm_dec: 7.07, parallax: 1.3 } },
 ];
+const NO_MOTION: Motion = { pm_ra: 0, pm_dec: 0, parallax: 0 };
 const FOVS = [5, 10, 20, 30, 60];
 
 type State =
   | { kind: "idle" }
   | { kind: "working"; progress: Working | null }
   | { kind: "done"; result: Result }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string }
+  | { kind: "motion" };
 
 function readUrl(): Query | null {
   const p = new URLSearchParams(window.location.search);
@@ -27,8 +30,10 @@ function readUrl(): Query | null {
   if (ra == null || dec == null) return null;
   const fov = Number(p.get("fov")), band = Number(p.get("band"));
   const m = p.get("mode");
-  const mode: Mode = m === "exposures" || m === "difference" ? m : "seasons";
-  return { ra, dec, fov: fov >= 2 && fov <= 60 ? fov : 10, band: band >= 1 && band <= 6 ? Math.round(band) : 2, mode };
+  const mode: Mode = m === "exposures" || m === "difference" || m === "tracked" ? m : "seasons";
+  const num = (k: string) => (Number.isFinite(Number(p.get(k))) ? Number(p.get(k)) : 0);
+  const motion = { pm_ra: num("pm_ra"), pm_dec: num("pm_dec"), parallax: num("parallax") };
+  return { ra, dec, fov: fov >= 2 && fov <= 60 ? fov : 10, band: band >= 1 && band <= 6 ? Math.round(band) : 2, mode, motion };
 }
 
 export default function Home() {
@@ -42,6 +47,7 @@ export default function Home() {
   const [nameText, setNameText] = useState("");
   const [nameNote, setNameNote] = useState("");
   const [looking, setLooking] = useState(false);
+  const [motionText, setMotionText] = useState({ pm_ra: "", pm_dec: "", parallax: "" });
 
   const lookUp = async () => {
     const name = nameText.trim();
@@ -57,7 +63,8 @@ export default function Home() {
         ? `${found.name}: moved ${found.moved_arcsec.toFixed(0)}″ from its year-2000 catalogue position to where it was at the start of 2026, using its known motion.`
         : `${found.name}: found.`,
     );
-    run({ ra: found.ra, dec: found.dec, fov, band: query?.band ?? 2, mode: query?.mode ?? "seasons" });
+    const motion = { pm_ra: found.pm_ra ?? 0, pm_dec: found.pm_dec ?? 0, parallax: found.parallax ?? 0 };
+    run({ ra: found.ra, dec: found.dec, fov, band: query?.band ?? 2, mode: query?.mode ?? "seasons", motion });
   };
 
   const run = (q: Query, push = true) => {
@@ -65,13 +72,22 @@ export default function Home() {
     setDecText(String(q.dec));
     setFov(q.fov);
     setFormError("");
+    const motion = q.motion ?? NO_MOTION;
+    setMotionText({ pm_ra: String(motion.pm_ra), pm_dec: String(motion.pm_dec), parallax: String(motion.parallax) });
     setQuery(q);
-    setState({ kind: "working", progress: null });
+    setState(q.mode === "tracked" && !hasMotion(q.motion) ? { kind: "motion" } : { kind: "working", progress: null });
     setAttempt((n) => n + 1);
-    if (push) {
-      const url = `?ra=${q.ra}&dec=${q.dec}&fov=${q.fov}&band=${q.band}&mode=${q.mode}`;
-      window.history.pushState(null, "", url);
-    }
+    if (push) window.history.pushState(null, "", queryUrl(q));
+  };
+
+  const follow = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!query) return;
+    const pm_ra = Number(motionText.pm_ra), pm_dec = Number(motionText.pm_dec), parallax = Number(motionText.parallax || 0);
+    if (![pm_ra, pm_dec, parallax].every(Number.isFinite) || Math.abs(pm_ra) > 60000 || Math.abs(pm_dec) > 60000)
+      return setFormError("Motion should be numbers in milliarcseconds per year, at most 60000 either way.");
+    if (parallax < 0 || parallax > 1000) return setFormError("Parallax should be 0 to 1000 milliarcseconds.");
+    run({ ...query, mode: "tracked", motion: { pm_ra, pm_dec, parallax } });
   };
 
   // Open straight from a link such as /?ra=269.45&dec=4.77&fov=10, and follow back/forward.
@@ -89,7 +105,7 @@ export default function Home() {
 
   // Ask the server, then keep asking until the frames are ready.
   useEffect(() => {
-    if (!query) return;
+    if (!query || (query.mode === "tracked" && !hasMotion(query.motion))) return;
     const abort = new AbortController();
     (async () => {
       try {
@@ -113,7 +129,8 @@ export default function Home() {
     const ra = parseRa(raText), dec = parseDec(decText);
     if (ra == null) return setFormError("Right ascension should be 0 to 360 degrees, or hours like 17h 57m 48s.");
     if (dec == null) return setFormError("Declination should be −90 to +90 degrees, like −7d 14m 42s.");
-    run({ ra: Number(ra.toFixed(5)), dec: Number(dec.toFixed(5)), fov, band: query?.band ?? 2, mode: query?.mode ?? "seasons" });
+    // A typed position has no known motion; keep the one entered for "Follow motion".
+    run({ ra: Number(ra.toFixed(5)), dec: Number(dec.toFixed(5)), fov, band: query?.band ?? 2, mode: query?.mode ?? "seasons", motion: query?.motion });
   };
 
   const result = state.kind === "done" ? state.result : null;
@@ -176,7 +193,7 @@ export default function Home() {
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
           <span className="text-slate-500">Try:</span>
           {TARGETS.map((t) => (
-            <button key={t.name} type="button" onClick={() => run({ ra: t.ra, dec: t.dec, fov, band: t.band, mode: query?.mode ?? "seasons" })} className="btn !py-1">
+            <button key={t.name} type="button" onClick={() => run({ ra: t.ra, dec: t.dec, fov, band: t.band, mode: query?.mode ?? "seasons", motion: t.motion })} className="btn !py-1">
               {t.name}
             </button>
           ))}
@@ -198,6 +215,7 @@ export default function Home() {
                     ["seasons", "Visits combined"],
                     ["difference", "Difference"],
                     ["exposures", "Every exposure"],
+                    ["tracked", "Follow motion"],
                   ] as [Mode, string][]
                 ).map(([m, label]) => (
                   <button
@@ -231,6 +249,36 @@ export default function Home() {
               </div>
             </div>
           </div>
+
+          {query.mode === "tracked" && (
+            <form onSubmit={follow} className="mb-4 rounded-lg border border-slate-800 bg-slate-900/50 p-3 text-sm">
+              <p className="mb-2 text-slate-400">
+                Lines every exposure up on where an object moving like this would be, so it stays on the centre and adds up while fixed stars
+                drift or cancel. The position above is taken as the object&apos;s position at the start of 2026.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
+                {(
+                  [
+                    ["pm_ra", "Motion east (mas/yr)"],
+                    ["pm_dec", "Motion north (mas/yr)"],
+                    ["parallax", "Parallax (mas)"],
+                  ] as [keyof typeof motionText, string][]
+                ).map(([k, label]) => (
+                  <label key={k} className="text-slate-400">
+                    {label}
+                    <input className="field mt-1" inputMode="decimal" value={motionText[k]} onChange={(e) => setMotionText({ ...motionText, [k]: e.target.value })} />
+                  </label>
+                ))}
+                <button className="btn !py-2">Follow</button>
+              </div>
+            </form>
+          )}
+
+          {state.kind === "motion" && (
+            <div className="rounded-lg border border-slate-800 p-8 text-center text-slate-300">
+              Enter the object&apos;s motion above, or find it by name to fill it in, then press Follow.
+            </div>
+          )}
 
           {state.kind === "working" && (
             <div className="rounded-lg border border-slate-800 p-8 text-center" role="status">

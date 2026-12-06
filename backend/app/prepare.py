@@ -3,6 +3,7 @@
 import warnings
 
 import numpy as np
+from scipy.ndimage import binary_dilation
 
 # Mask planes from the FLAGS header (MSKNnnnn keywords): name -> bit number.
 FLAG_BITS = {
@@ -54,26 +55,31 @@ def background(image: np.ndarray, usable: np.ndarray) -> tuple[float, float]:
     return med, sigma
 
 
-def _neighbours(a: np.ndarray) -> np.ndarray:
-    p = np.pad(a, 1, constant_values=np.nan)
-    ny, nx = a.shape
-    return np.stack([p[dy : dy + ny, dx : dx + nx] for dy in range(3) for dx in range(3) if (dy, dx) != (1, 1)])
+# The eight neighbours of a pixel, as (dy, dx) offsets.
+_OFFSETS = [(dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if (dy, dx) != (0, 0)]
 
 
 def fill(image: np.ndarray, holes: np.ndarray, bright: np.ndarray, rounds: int = 4) -> np.ndarray:
     """Replace hole pixels from their neighbours: the largest neighbour where `bright`
-    is set (cores of saturated stars), the median neighbour elsewhere."""
+    is set (cores of saturated stars), the median neighbour elsewhere.
+
+    Only the hole pixels are visited, so the memory used grows with the number of
+    holes, not with the size of the image. Each round reads the values left by the
+    previous round, so a hole is filled from the outside in.
+    """
     out = image.astype("f4", copy=True)
     out[holes] = np.nan
+    padded = np.pad(out, 1, constant_values=np.nan)  # padded[y + 1, x + 1] is out[y, x]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         for _ in range(rounds):
-            todo = np.isnan(out) & holes
-            if not todo.any():
+            ys, xs = np.nonzero(np.isnan(out) & holes)
+            if ys.size == 0:
                 break
-            near = _neighbours(out)
-            value = np.where(bright, np.nanmax(near, axis=0), np.nanmedian(near, axis=0))
-            out[todo] = value[todo]
+            near = np.stack([padded[ys + 1 + dy, xs + 1 + dx] for dy, dx in _OFFSETS])
+            value = np.where(bright[ys, xs], np.nanmax(near, axis=0), np.nanmedian(near, axis=0))
+            out[ys, xs] = value
+            padded[ys + 1, xs + 1] = value
     return out
 
 
@@ -85,7 +91,7 @@ def prepare(image: np.ndarray, flags: np.ndarray) -> tuple[np.ndarray, dict]:
     bg, noise = background(image, finite & ~bad & ~saturated)
     holes = ~finite | bad | saturated
     # A blank pixel touching a saturated one is part of the same blown-out core.
-    core = saturated | (~finite & (_neighbours(saturated.astype("f4")).max(axis=0) > 0))
+    core = saturated | (~finite & binary_dilation(saturated, structure=np.ones((3, 3), bool)))
     clean = fill(image - bg, holes, core)
     return clean, {
         "background": bg,

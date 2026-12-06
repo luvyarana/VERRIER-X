@@ -153,3 +153,17 @@ Code: `backend/app/`. Tests: `backend/tests/` (16 offline tests). Alignment chec
 - IRSA's search was answering again (23–26 s per query). A brand-new position (Wolf 359) loaded end to end on the public backend in 104 s: 45 exposures in 3 visits.
 - Name lookup now returns the position at epoch 2026.0 rather than today's date, and a result within 2″ of a stored test target is moved onto it. Looking up "Barnard's Star", "Epsilon Indi B", "WISE 0855", "RW Aurigae" or "R Draconis" therefore loads the stored frames at once, without IRSA.
 - A scheduled GitHub job asks for the backend's health page every 10 minutes so that Render's free plan does not put it to sleep.
+
+## 14. Follow motion view (shift and stack, 2026-12-05)
+
+New view, `mode=tracked` with `pm_ra`, `pm_dec` (mas/yr) and `parallax` (mas). The request position is the object's position at 2026.0. Each exposure is resampled on a grid widened by the distance the object travels, shifted so that the object's predicted position at that exposure's time (linear motion plus annual parallax, `backend/app/motion.py`) lands on the centre, and cropped back. Each visit is then combined (median), and all visits together. When, for every visit, another visit has the object at least two native pixels (12.3″) away, the median of those visits' exposures is subtracted first, so fixed stars cancel; otherwise nothing is subtracted, because the object would be partly subtracted from itself, and the page says so.
+
+Checked on real data, 5′ field, peak position within 12″ of the centre (east, north, arcseconds), per-visit frames:
+
+| Target | Detector | "Visits combined" (fixed sky) | "Follow motion" |
+|---|---|---|---|
+| Epsilon Indi B | 3 | (−1.7, +1.2) → (−0.9, +1.3) → (−0.5, −0.4) → (+2.0, −1.7) → (+3.6, −3.2) | (+0.5, −0.5) → (+0.5, −0.1) → (+0.2, −0.6) → (+0.2, −1.2) → (+1.0, −0.6) |
+| WISE 0855 | 6 | (+6.3, −0.4) → (+0.2, +0.1) → (−3.6, +1.6) | (+1.2, −0.4) → (−0.5, −0.7) → (−0.1, +0.7) |
+
+Epsilon Indi B drifts 6.9″ across the visits on the fixed sky and stays within 0.9″ when followed. WISE 0855's peak drifts 10″ on the fixed sky (more than predicted, because it is blended with a background star) and stays within 1.7″ when followed; combining all 45 exposures on it raises the peak over pixel noise from 16.8 (best single visit) to 19.1, measured the same way as the overstated values in §9, so only the comparison means anything. Barnard's Star was not a useful check: its saturated, repaired core moves the peak by 2–4″ from visit to visit either way. In all three the object moves less than two pixels between visits, so no sky was subtracted; the synthetic test in `backend/tests/test_tracking.py` covers the subtracted case (a fixed star of peak 30 cancels to below 1.5, and a mover of peak 3 stays on the centre).
+

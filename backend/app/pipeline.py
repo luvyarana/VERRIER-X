@@ -2,19 +2,35 @@
 
 import hashlib
 import json
+import time
+import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import numpy as np
 from astropy.time import Time
+from scipy import ndimage
 
-from . import align, archive, config, prepare, render
+from . import align, archive, config, motion, prepare, render
 
 _pool = ThreadPoolExecutor(config.WORKERS)
+# Cleaning and resampling, which need the memory, run COMPUTE_WORKERS at a time, and at
+# most IN_FLIGHT raw cutouts exist at once (downloading or waiting to be cleaned).
+_compute = threading.BoundedSemaphore(config.COMPUTE_WORKERS)
+_in_flight = threading.BoundedSemaphore(max(config.IN_FLIGHT, config.COMPUTE_WORKERS))
 
 
-def request_key(ra: float, dec: float, fov: float, band: int, mode: str) -> str:
+def request_key(ra: float, dec: float, fov: float, band: int, mode: str, track: dict | None = None) -> str:
     text = f"{ra:.5f}_{dec:.5f}_{fov:.2f}_{band}_{mode}_{config.PIPELINE_VERSION}"
+    if mode == "tracked" and track:
+        text += f"_{track['pm_ra']:.1f}_{track['pm_dec']:.1f}_{track['parallax']:.2f}_{track['epoch']:.2f}"
     return hashlib.sha1(text.encode()).hexdigest()[:16]
+
+
+def exposure_fingerprint(exposures: list[dict], band: int) -> str:
+    """Short hash of the exposures available in one detector. It changes when a data
+    release adds (or reprocesses away) exposures of the position."""
+    ids = sorted(e["id"] for e in exposures if e["detector"] == band)
+    return hashlib.sha1(",".join(ids).encode()).hexdigest()[:12]
 
 
 def result_path(key: str):
@@ -131,29 +147,116 @@ def difference(later: dict, first: dict) -> dict:
     }
 
 
+def _nanmedian(images: list[np.ndarray]) -> np.ndarray:
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        return np.nanmedian(np.array(images), axis=0).astype("f4")
+
+
+def track_position(ra: float, dec: float, track: dict, mjd: float) -> tuple[float, float]:
+    return motion.position_at(ra, dec, track["pm_ra"], track["pm_dec"], track["parallax"], mjd, track["epoch"])
+
+
+def track_span_arcsec(ra: float, dec: float, track: dict, mjds: list[float]) -> float:
+    """Largest distance the object moves between any two of these times (arcseconds)."""
+    points = [track_position(ra, dec, track, m) for m in mjds]
+    return max((motion.separation_arcsec(a, b) for a in points for b in points), default=0.0)
+
+
+def shift_and_stack(frames: list[dict], seasons: list[int], ra: float, dec: float, track: dict, grid, size: int,
+                    pad: int):
+    """Line every exposure up on a moving object and combine them: one frame per visit,
+    then one for all visits together.
+
+    Before shifting, the fixed sky can be removed from each exposure: the median of the
+    exposures from the other visits (aligned on the sky) is subtracted, so stars that do
+    not move cancel. That only works if the object has moved on by then; otherwise it
+    is partly subtracted from itself. So the sky is removed only when, for every visit,
+    some other visit has the object at least MIN_TRACK_GAP_PX native pixels away, and
+    only those visits are used. Otherwise the exposures are shifted without it, and
+    fixed stars stay in the picture (the median across visits blurs them).
+
+    Each exposure is then shifted so that the object's predicted position at that
+    exposure's time lands on the centre, and the shifted exposures are combined
+    (median). Returns the stacked items, whether the sky was removed, and any warnings.
+    """
+    warnings = []
+    visits = sorted(set(seasons))
+    by_visit = {v: [f for f, s in zip(frames, seasons) if s == v] for v in visits}
+    where = {v: track_position(ra, dec, track, float(np.median([f["mjd"] for f in g]))) for v, g in by_visit.items()}
+    gap = config.MIN_TRACK_GAP_PX * config.PIXEL_ARCSEC
+    usable = {v: [w for w in visits if w != v and motion.separation_arcsec(where[v], where[w]) >= gap] for v in visits}
+    reference = {}
+    if len(visits) == 1:
+        warnings.append("Only one visit covers this position, so fixed stars are not removed.")
+    elif all(usable.values()):
+        for v in visits:
+            reference[v] = _nanmedian([f["image"] for w in usable[v] for f in by_visit[w]])
+    else:
+        closest = max(min(motion.separation_arcsec(where[v], where[w]) for w in visits if w != v) for v in visits
+                      if not usable[v])
+        warnings.append(
+            f"The object moves only about {closest:.0f} arcseconds between visits, less than "
+            f"{config.MIN_TRACK_GAP_PX} SPHEREx pixels, so fixed stars are not removed (that would remove part of "
+            "the object too). Look for something that stays on the centre while the stars around it shift."
+        )
+    centre = (size - 1) / 2
+    shifted = []
+    for f, v in zip(frames, seasons):
+        diff = f["image"] - reference[v] if v in reference else f["image"]
+        x, y = grid.world_to_pixel_values(*track_position(ra, dec, track, f["mjd"]))
+        moved = ndimage.shift(np.nan_to_num(diff), (centre - float(y), centre - float(x)), order=1, cval=0.0)
+        valid = ndimage.shift(np.isfinite(diff).astype("f4"), (centre - float(y), centre - float(x)), order=1, cval=0.0)
+        moved[valid < 0.5] = np.nan
+        shifted.append(moved[pad:size - pad, pad:size - pad].astype("f4"))
+    for f, image in zip(frames, shifted):
+        f["image"] = image
+    items = [stack_season(v, [f for f in frames if f["season"] == v]) for v in visits]
+    for item in items:
+        item["id"] = f"tracked-{item['id']}"
+    if len(visits) > 1:
+        everything = stack_season(visits[-1] + 1, frames)
+        everything.update(id="tracked-all", all_visits=True)
+        items.append(everything)
+    return items, bool(reference), warnings
+
+
 def _one_frame(exposure, ra, dec, half, grid, size):
-    cut = archive.fetch_cutout(exposure, ra, dec, half)
-    clean, stats = prepare.prepare(cut["image"], cut["flags"])
-    aligned = align.align(clean, archive.cutout_wcs(cut), grid, size)
-    x0, _, y0, _ = cut["box"]
-    tx, ty = int(round(cut["target_xy"][0])) - x0, int(round(cut["target_xy"][1])) - y0
-    inside = 0 <= ty < cut["flags"].shape[0] and 0 <= tx < cut["flags"].shape[1]
-    return {
-        "exposure": exposure,
-        "image": aligned,
-        "coverage": float(np.mean(np.isfinite(aligned))),
-        "target_flags": prepare.flag_names(int(cut["flags"][ty, tx])) if inside else [],
-        "flag_fractions": prepare.flag_fractions(cut["flags"]),
-        "cached": cut["cached"],
-        **{k: cut[k] for k in ("mjd", "date", "wavelength_um", "bandwidth_um")},
-        **stats,
-    }
+    with _in_flight:
+        cut = archive.fetch_cutout(exposure, ra, dec, half)
+        with _compute:
+            clean, stats = prepare.prepare(cut["image"], cut["flags"])
+            aligned = align.align(clean, archive.cutout_wcs(cut), grid, size)
+            del clean
+        x0, _, y0, _ = cut["box"]
+        tx, ty = int(round(cut["target_xy"][0])) - x0, int(round(cut["target_xy"][1])) - y0
+        inside = 0 <= ty < cut["flags"].shape[0] and 0 <= tx < cut["flags"].shape[1]
+        return {
+            "exposure": exposure,
+            "image": aligned,
+            "coverage": float(np.mean(np.isfinite(aligned))),
+            "target_flags": prepare.flag_names(int(cut["flags"][ty, tx])) if inside else [],
+            "flag_fractions": prepare.flag_fractions(cut["flags"]),
+            "cached": cut["cached"],
+            **{k: cut[k] for k in ("mjd", "date", "wavelength_um", "bandwidth_um")},
+            **stats,
+        }
 
 
-def build_frames(ra: float, dec: float, fov: float, band: int, mode: str = "exposures", progress=None) -> dict:
-    """Run the pipeline, write PNGs and result.json to the cache, and return the result."""
+def build_frames(ra: float, dec: float, fov: float, band: int, mode: str = "exposures", progress=None,
+                 track: dict | None = None) -> dict:
+    """Run the pipeline, write PNGs and result.json to the cache, and return the result.
+
+    mode "tracked" needs `track` = {pm_ra, pm_dec (mas/yr), parallax (mas), epoch (year)}:
+    (ra, dec) is then the object's position at that epoch.
+    """
     progress = progress or (lambda **kw: None)
-    key = request_key(ra, dec, fov, band, mode)
+    if mode == "tracked" and not track:
+        raise ValueError("The tracked view needs a motion.")
+    track = track if mode == "tracked" else None
+    key = request_key(ra, dec, fov, band, mode, track)
     out_dir = result_path(key).parent
     warnings = []
 
@@ -167,8 +270,20 @@ def build_frames(ra: float, dec: float, fov: float, band: int, mode: str = "expo
     if len(chosen) < len(in_band):
         warnings.append(f"Showing {len(chosen)} of {len(in_band)} exposures, spread evenly in time.")
 
+    pad, span = 0, 0.0
+    if track:
+        # Widen the grid by however far the object travels, so it stays inside after shifting.
+        epoch_mjd = motion.J2000_MJD + (track["epoch"] - 2000.0) * motion.DAYS_PER_YEAR
+        span = track_span_arcsec(ra, dec, track, [e["mjd"] for e in chosen] + [epoch_mjd])
+        if span > config.MAX_TRACK_ARCSEC:
+            raise archive.ArchiveError(
+                f"That motion carries the object {span / 60:.0f} arcminutes across these dates, more than this view can follow."
+            )
     grid, size, scale = align.target_grid(ra, dec, fov)
-    half = align.cutout_half_size(fov)
+    if track:
+        pad = int(np.ceil(span / scale)) + 2
+        grid, size, scale = align.target_grid(ra, dec, fov, pad)
+    half = align.cutout_half_size(fov) + int(np.ceil(span / config.PIXEL_ARCSEC))
     frames, failed, downloaded = [], 0, 0
     futures = [_pool.submit(_one_frame, e, ra, dec, half, grid, size) for e in chosen]
     for n, future in enumerate(as_completed(futures), 1):
@@ -185,11 +300,20 @@ def build_frames(ra: float, dec: float, fov: float, band: int, mode: str = "expo
     if chosen and failed == len(chosen):
         raise archive.ArchiveError("None of the exposures could be downloaded. Please try again.")
 
+    fingerprint = exposure_fingerprint(found["exposures"], band)
     progress(stage="render", message="Rendering frames")
     frames.sort(key=lambda f: f["mjd"])
     seasons = assign_seasons([f["mjd"] for f in frames])
     signed = mode == "difference"
-    if mode in ("seasons", "difference"):
+    if mode == "tracked":
+        for f, s in zip(frames, seasons):
+            f["season"] = s
+        items, sky_removed, notes = (shift_and_stack(frames, seasons, ra, dec, track, grid, size, pad)
+                                     if frames else ([], False, []))
+        warnings.extend(notes)
+        signed = sky_removed  # with the fixed sky removed, values scatter around zero
+        noise = float(np.median([image_noise(i["image"]) for i in items])) if items else 0.0
+    elif mode in ("seasons", "difference"):
         items = [stack_season(s, [f for f, k in zip(frames, seasons) if k == s]) for s in sorted(set(seasons))]
         if signed:
             if len(items) == 1:
@@ -203,14 +327,16 @@ def build_frames(ra: float, dec: float, fov: float, band: int, mode: str = "expo
         noise = noise or 1.0
         low, high, soft = -12 * noise, 12 * noise, 2 * noise
     else:
-        low, high, soft = render.stretch_limits([i["image"] for i in items], noise)
+        low, high, soft = render.stretch_limits([i["image"] for i in items], noise, config.STRETCH_SAMPLE)
     out_dir.mkdir(parents=True, exist_ok=True)
     listing = []
     for i, item in enumerate(items):
         image = item.pop("image")
         png = render.to_png_signed(image, high, soft) if signed else render.to_png(image, low, high, soft)
         (out_dir / f"{i:03d}.png").write_bytes(png)
-        listing.append({"index": i, **item, "png_url": f"/api/frame/{key}/{i:03d}.png"})
+        # The fingerprint in the address makes browsers fetch new images after a rebuild,
+        # although the frame files are served as never changing.
+        listing.append({"index": i, **item, "png_url": f"/api/frame/{key}/{i:03d}.png?v={fingerprint}"})
     season_list = [
         {"index": s, "start": group[0]["date"][:10], "end": group[-1]["date"][:10], "frames": len(group)}
         for s in sorted(set(seasons))
@@ -220,10 +346,16 @@ def build_frames(ra: float, dec: float, fov: float, band: int, mode: str = "expo
         "status": "done",
         "key": key,
         "request": {"ra": ra, "dec": dec, "fov_arcmin": fov, "band": band, "mode": mode},
-        "grid": {"size_px": size, "scale_arcsec": round(scale, 4), "orientation": "north up, east left"},
+        "grid": {"size_px": size - 2 * pad, "scale_arcsec": round(scale, 4), "orientation": "north up, east left"},
+        "track": None if not track else {
+            **track, "moved_arcsec": round(track_span_arcsec(ra, dec, track, [f["mjd"] for f in frames]), 2),
+            "sky_removed": signed,
+        },
         "stretch": {"low": low, "high": high, "unit": "MJy/sr", "scale": "asinh", "signed": signed},
         "exposures_per_detector": per_detector,
         "exposures_in_band": len(in_band),
+        "exposure_fingerprint": fingerprint,
+        "checked_at": round(time.time()),
         "downloaded": downloaded,
         "seasons": season_list,
         "frames": listing,
