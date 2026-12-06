@@ -2,8 +2,19 @@
 const DEFAULT_API = process.env.NODE_ENV === "production" ? "https://verrier-x-api.onrender.com" : "http://localhost:8000";
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || DEFAULT_API).replace(/\/$/, "");
 
-export type Mode = "seasons" | "difference" | "exposures";
-export type Query = { ra: number; dec: number; fov: number; band: number; mode: Mode };
+export type Mode = "seasons" | "difference" | "exposures" | "tracked";
+/** Motion of the object to follow in the "tracked" view: mas/yr (east, north) and parallax in mas. */
+export type Motion = { pm_ra: number; pm_dec: number; parallax: number };
+export type Query = { ra: number; dec: number; fov: number; band: number; mode: Mode; motion?: Motion };
+
+export const hasMotion = (m?: Motion): m is Motion => !!m && (m.pm_ra !== 0 || m.pm_dec !== 0 || m.parallax !== 0);
+
+/** The page address for a query, so that a link opens the same view. */
+export function queryUrl(q: Query): string {
+  let url = `?ra=${q.ra}&dec=${q.dec}&fov=${q.fov}&band=${q.band}&mode=${q.mode}`;
+  if (hasMotion(q.motion)) url += `&pm_ra=${q.motion.pm_ra}&pm_dec=${q.motion.pm_dec}&parallax=${q.motion.parallax}`;
+  return url;
+}
 
 export type Frame = {
   index: number;
@@ -20,6 +31,7 @@ export type Frame = {
   time_end?: string;
   n_exposures: number;
   minus?: { season: number; time_start: string; time_end: string; n_exposures: number };
+  all_visits?: boolean;
   coverage: number;
   bad_fraction: number;
   saturated_pixels: number;
@@ -37,6 +49,7 @@ export type Result = {
   key: string;
   request: { ra: number; dec: number; fov_arcmin: number; band: number; mode: Mode };
   grid: { size_px: number; scale_arcsec: number };
+  track?: (Motion & { epoch: number; moved_arcsec: number; sky_removed: boolean }) | null;
   exposures_per_detector: Record<string, number>;
   exposures_in_band: number;
   seasons: Season[];
@@ -60,6 +73,11 @@ export const DETECTORS: { id: number; range: string }[] = [
 
 export async function getFrames(q: Query, signal: AbortSignal): Promise<Result | Working | Failed> {
   const params = new URLSearchParams({ ra: String(q.ra), dec: String(q.dec), fov: String(q.fov), band: String(q.band), mode: q.mode });
+  if (q.mode === "tracked" && q.motion) {
+    params.set("pm_ra", String(q.motion.pm_ra));
+    params.set("pm_dec", String(q.motion.pm_dec));
+    params.set("parallax", String(q.motion.parallax));
+  }
   const res = await fetch(`${API_URL}/api/frames?${params}`, { signal });
   if (res.status === 422) return { status: "error", message: "Those coordinates or settings are out of range." };
   if (!res.ok) return { status: "error", message: `The server answered with an error (${res.status}).` };
@@ -93,7 +111,7 @@ export function starOffset(star: GaiaStar, mjd: number, ra0: number, dec0: numbe
   return [(xi / RAD) * 3600, (eta / RAD) * 3600];
 }
 
-export type Resolved = { name: string; ra: number; dec: number; moved_arcsec: number; epoch: number };
+export type Resolved = { name: string; ra: number; dec: number; moved_arcsec: number; epoch: number; pm_ra: number; pm_dec: number; parallax?: number };
 
 /** Look up an object name. Returns the position, or a message saying why not. */
 export async function resolveName(name: string): Promise<Resolved | string> {

@@ -6,9 +6,24 @@ import numpy as np
 from PIL import Image
 
 
-def stretch_limits(frames: list[np.ndarray], noise: float) -> tuple[float, float, float]:
+def sample_pixels(frames: list[np.ndarray], limit: int) -> np.ndarray:
+    """At most about `limit` finite pixel values, taken evenly from every frame.
+
+    The brightness scale only needs a percentile, and copying every pixel of up to 72
+    frames (about 75 MB at 512 x 512) to find it was one of the memory peaks.
+    """
+    per_frame = max(1, limit // max(1, len(frames)))
+    parts = []
+    for f in frames:
+        values = f[np.isfinite(f)]
+        step = max(1, values.size // per_frame)
+        parts.append(values[::step])
+    return np.concatenate(parts) if parts else np.array([], dtype="f4")
+
+
+def stretch_limits(frames: list[np.ndarray], noise: float, sample_size: int = 1_000_000) -> tuple[float, float, float]:
     """(low, high, soft) shared by all frames, so brightness is comparable between them."""
-    sample = np.concatenate([f[np.isfinite(f)].ravel() for f in frames]) if frames else np.array([])
+    sample = sample_pixels(frames, sample_size)
     if sample.size == 0:
         return 0.0, 1.0, 1.0
     if not noise > 0:

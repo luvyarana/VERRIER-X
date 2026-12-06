@@ -17,6 +17,7 @@ Try it on a fast-moving star: [Barnard's Star](https://frontend-ivory-one-19.ver
 - Lines the images up north-up on one grid, so stars stay on the same pixel from frame to frame.
 - Combines each visit's exposures into one deeper frame and blinks between visits ("Visits combined"), or plays every exposure as a movie coloured by observing season. Anything that jumps between visits has moved.
 - Subtracts the first visit from each later one ("Difference"), so still stars cancel and a moving object shows as a dark spot next to a bright one.
+- Follows a moving object ("Follow motion"): given its motion and parallax, or found by name, every exposure is shifted so the object stays on the centre, then each visit and all visits together are combined. Fixed stars drift, or cancel when the object moves at least two pixels between visits, so a faint mover adds up across the whole data set.
 - Lets you pick one of the six SPHEREx detectors (0.75 to 5.0 microns) and labels every frame with its date and wavelength.
 - Marks known stars from ESA's Gaia DR3 catalogue, each moved to the date of the frame. A fast star's marker travels with it; something that moves with no marker is not in Gaia.
 - Lists the quality flags in each frame with what they mean and how much of the field they cover, and links to the original file.
@@ -34,11 +35,11 @@ Try it on a fast-moving star: [Barnard's Star](https://frontend-ivory-one-19.ver
 3. It subtracts the sky background, repairs unusable pixels, and resamples every cutout onto one north-up grid.
 4. It renders the frames as PNG images with one shared brightness scale and returns them with their dates, wavelengths and flags.
 
-A new data release is added by editing one list in `backend/app/config.py`. The five challenge test targets ship with the backend as a starter cache (`backend/seed/`), so they load at once.
+A new data release is added by editing one list in `backend/app/config.py`. Finished frames are cached; once a cached result is more than a week old, the next request for it still gets it at once while the archive is searched again in the background, and the frames are rebuilt if the exposures have changed. The five challenge test targets ship with the backend as a starter cache (`backend/seed/`), so they load at once.
 
 ## Does it work?
 
-See [docs/demo-script.md](docs/demo-script.md) for the five test targets. In short: Barnard's Star and Epsilon Indi B visibly move by the expected amounts; RW Aurigae and R Draconis stay put; WISE 0855 is invisible in single exposures but is probably detected, blended with a background star, once each visit's exposures are combined. The catalogue values and predictions are in [docs/targets.md](docs/targets.md).
+See [docs/demo-script.md](docs/demo-script.md) for the five test targets. In short: Barnard's Star and Epsilon Indi B visibly move by the expected amounts; RW Aurigae and R Draconis stay put; WISE 0855 is invisible in single exposures, but forced PSF photometry on the original pixels detects it at 7σ and 11.5σ in the 3.8–5.0 µm detectors, moving as predicted and separated from a background star ([docs/targets.md](docs/targets.md) §6.3.1). The catalogue values and predictions are in [docs/targets.md](docs/targets.md).
 
 More detail: [docs/data-notes.md](docs/data-notes.md) (data and measurements) and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) (plan).
 
