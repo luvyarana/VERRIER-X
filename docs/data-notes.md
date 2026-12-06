@@ -122,7 +122,7 @@ Code: `backend/app/`. Tests: `backend/tests/` (16 offline tests). Alignment chec
 
 - The quick-pick positions were recomputed for epoch 2026.0 (see `docs/targets.md` §0). The old ones were off by 8.4″ (Barnard's Star), 12.5″ (Epsilon Indi B) and 31.5″ (WISE 0855).
 - IRSA's search returned 502 errors while the starter cache was rebuilt, so the exposure lists found at the old positions were reused for the new ones. The positions differ by at most 32″ and each exposure covers 3.5°, so the lists should be the same apart from exposures whose edge falls between the two positions.
-- At the corrected position, WISE 0855 shows up in combined visits in detectors 5 and 6 at 10–17σ, moving about 8″ west in a year, blended with a fixed background star 4.6″ away. `docs/evidence/wise0855_detectors.png` shows panels 2.8 arcminutes wide (rows: detector 6, 5, 3; columns: visits in time order). The star is the bright central object in the detector-3 row.
+- At the corrected position, WISE 0855 shows up in combined visits in detectors 5 and 6 at 10–17σ, moving about 8″ west in a year, blended with a fixed background star 4.6″ away. (5 December 2026: forced PSF photometry supersedes the 10–17σ peak values: 7σ in detector 5 and 11.5σ in detector 6 after a null test, with the star, Gaia DR3 5756956644387831296 at 6.7″, fitted separately. See `docs/targets.md` §6.3.1.) `docs/evidence/wise0855_detectors.png` shows panels 2.8 arcminutes wide (rows: detector 6, 5, 3; columns: visits in time order). The star is the bright central object in the detector-3 row.
 
 ## 10. Gaia overlay (V12, 2026-11-15)
 
@@ -154,7 +154,20 @@ Code: `backend/app/`. Tests: `backend/tests/` (16 offline tests). Alignment chec
 - Name lookup now returns the position at epoch 2026.0 rather than today's date, and a result within 2″ of a stored test target is moved onto it. Looking up "Barnard's Star", "Epsilon Indi B", "WISE 0855", "RW Aurigae" or "R Draconis" therefore loads the stored frames at once, without IRSA.
 - A scheduled GitHub job asks for the backend's health page every 10 minutes so that Render's free plan does not put it to sleep.
 
-## CatWISE overlay (2026-12-05)
+## 14. Follow motion view (shift and stack, 2026-12-05)
+
+New view, `mode=tracked` with `pm_ra`, `pm_dec` (mas/yr) and `parallax` (mas). The request position is the object's position at 2026.0. Each exposure is resampled on a grid widened by the distance the object travels, shifted so that the object's predicted position at that exposure's time (linear motion plus annual parallax, `backend/app/motion.py`) lands on the centre, and cropped back. Each visit is then combined (median), and all visits together. When, for every visit, another visit has the object at least two native pixels (12.3″) away, the median of those visits' exposures is subtracted first, so fixed stars cancel; otherwise nothing is subtracted, because the object would be partly subtracted from itself, and the page says so.
+
+Checked on real data, 5′ field, peak position within 12″ of the centre (east, north, arcseconds), per-visit frames:
+
+| Target | Detector | "Visits combined" (fixed sky) | "Follow motion" |
+|---|---|---|---|
+| Epsilon Indi B | 3 | (−1.7, +1.2) → (−0.9, +1.3) → (−0.5, −0.4) → (+2.0, −1.7) → (+3.6, −3.2) | (+0.5, −0.5) → (+0.5, −0.1) → (+0.2, −0.6) → (+0.2, −1.2) → (+1.0, −0.6) |
+| WISE 0855 | 6 | (+6.3, −0.4) → (+0.2, +0.1) → (−3.6, +1.6) | (+1.2, −0.4) → (−0.5, −0.7) → (−0.1, +0.7) |
+
+Epsilon Indi B drifts 6.9″ across the visits on the fixed sky and stays within 0.9″ when followed. WISE 0855's peak drifts 10″ on the fixed sky (more than predicted, because it is blended with a background star) and stays within 1.7″ when followed; combining all 45 exposures on it raises the peak over pixel noise from 16.8 (best single visit) to 19.1, measured the same way as the overstated values in §9, so only the comparison means anything. Barnard's Star was not a useful check: its saturated, repaired core moves the peak by 2–4″ from visit to visit either way. In all three the object moves less than two pixels between visits, so no sky was subtracted; the synthetic test in `backend/tests/test_tracking.py` covers the subtracted case (a fixed star of peak 30 cancels to below 1.5, and a mover of peak 3 stays on the centre).
+
+## 15. CatWISE overlay (2026-12-05)
 
 - `GET /api/catwise?ra=&dec=&fov=` returns up to 400 CatWISE2020 sources brighter than W2 = 16.5 around the position, brightest at 4.6 µm first, from IRSA's TAP service (table `catwise_2020`). Same search circle as the Gaia overlay. Cached on disk under `catwise/`.
 - Positions are the motion-fit positions (`ra_pm`, `dec_pm`) at the catalogue's reference epoch, MJD 57170 (2015.405). Motions (`pmra`, `pmdec`) are converted from arcsec/yr to mas/yr; the RA motion already includes cos δ (Marocco et al. 2021, footnote on notation). If the motion-fit columns are refused, the stationary-fit `ra`, `dec` are used and the response says `"positions": "stationary fit"`.
