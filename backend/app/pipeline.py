@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import time
+import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import numpy as np
@@ -11,6 +13,10 @@ from scipy import ndimage
 from . import align, archive, config, motion, prepare, render
 
 _pool = ThreadPoolExecutor(config.WORKERS)
+# Cleaning and resampling, which need the memory, run COMPUTE_WORKERS at a time, and at
+# most IN_FLIGHT raw cutouts exist at once (downloading or waiting to be cleaned).
+_compute = threading.BoundedSemaphore(config.COMPUTE_WORKERS)
+_in_flight = threading.BoundedSemaphore(max(config.IN_FLIGHT, config.COMPUTE_WORKERS))
 
 
 def request_key(ra: float, dec: float, fov: float, band: int, mode: str, track: dict | None = None) -> str:
@@ -18,6 +24,13 @@ def request_key(ra: float, dec: float, fov: float, band: int, mode: str, track: 
     if mode == "tracked" and track:
         text += f"_{track['pm_ra']:.1f}_{track['pm_dec']:.1f}_{track['parallax']:.2f}_{track['epoch']:.2f}"
     return hashlib.sha1(text.encode()).hexdigest()[:16]
+
+
+def exposure_fingerprint(exposures: list[dict], band: int) -> str:
+    """Short hash of the exposures available in one detector. It changes when a data
+    release adds (or reprocesses away) exposures of the position."""
+    ids = sorted(e["id"] for e in exposures if e["detector"] == band)
+    return hashlib.sha1(",".join(ids).encode()).hexdigest()[:12]
 
 
 def result_path(key: str):
@@ -211,22 +224,25 @@ def shift_and_stack(frames: list[dict], seasons: list[int], ra: float, dec: floa
 
 
 def _one_frame(exposure, ra, dec, half, grid, size):
-    cut = archive.fetch_cutout(exposure, ra, dec, half)
-    clean, stats = prepare.prepare(cut["image"], cut["flags"])
-    aligned = align.align(clean, archive.cutout_wcs(cut), grid, size)
-    x0, _, y0, _ = cut["box"]
-    tx, ty = int(round(cut["target_xy"][0])) - x0, int(round(cut["target_xy"][1])) - y0
-    inside = 0 <= ty < cut["flags"].shape[0] and 0 <= tx < cut["flags"].shape[1]
-    return {
-        "exposure": exposure,
-        "image": aligned,
-        "coverage": float(np.mean(np.isfinite(aligned))),
-        "target_flags": prepare.flag_names(int(cut["flags"][ty, tx])) if inside else [],
-        "flag_fractions": prepare.flag_fractions(cut["flags"]),
-        "cached": cut["cached"],
-        **{k: cut[k] for k in ("mjd", "date", "wavelength_um", "bandwidth_um")},
-        **stats,
-    }
+    with _in_flight:
+        cut = archive.fetch_cutout(exposure, ra, dec, half)
+        with _compute:
+            clean, stats = prepare.prepare(cut["image"], cut["flags"])
+            aligned = align.align(clean, archive.cutout_wcs(cut), grid, size)
+            del clean
+        x0, _, y0, _ = cut["box"]
+        tx, ty = int(round(cut["target_xy"][0])) - x0, int(round(cut["target_xy"][1])) - y0
+        inside = 0 <= ty < cut["flags"].shape[0] and 0 <= tx < cut["flags"].shape[1]
+        return {
+            "exposure": exposure,
+            "image": aligned,
+            "coverage": float(np.mean(np.isfinite(aligned))),
+            "target_flags": prepare.flag_names(int(cut["flags"][ty, tx])) if inside else [],
+            "flag_fractions": prepare.flag_fractions(cut["flags"]),
+            "cached": cut["cached"],
+            **{k: cut[k] for k in ("mjd", "date", "wavelength_um", "bandwidth_um")},
+            **stats,
+        }
 
 
 def build_frames(ra: float, dec: float, fov: float, band: int, mode: str = "exposures", progress=None,
@@ -284,6 +300,7 @@ def build_frames(ra: float, dec: float, fov: float, band: int, mode: str = "expo
     if chosen and failed == len(chosen):
         raise archive.ArchiveError("None of the exposures could be downloaded. Please try again.")
 
+    fingerprint = exposure_fingerprint(found["exposures"], band)
     progress(stage="render", message="Rendering frames")
     frames.sort(key=lambda f: f["mjd"])
     seasons = assign_seasons([f["mjd"] for f in frames])
@@ -310,14 +327,16 @@ def build_frames(ra: float, dec: float, fov: float, band: int, mode: str = "expo
         noise = noise or 1.0
         low, high, soft = -12 * noise, 12 * noise, 2 * noise
     else:
-        low, high, soft = render.stretch_limits([i["image"] for i in items], noise)
+        low, high, soft = render.stretch_limits([i["image"] for i in items], noise, config.STRETCH_SAMPLE)
     out_dir.mkdir(parents=True, exist_ok=True)
     listing = []
     for i, item in enumerate(items):
         image = item.pop("image")
         png = render.to_png_signed(image, high, soft) if signed else render.to_png(image, low, high, soft)
         (out_dir / f"{i:03d}.png").write_bytes(png)
-        listing.append({"index": i, **item, "png_url": f"/api/frame/{key}/{i:03d}.png"})
+        # The fingerprint in the address makes browsers fetch new images after a rebuild,
+        # although the frame files are served as never changing.
+        listing.append({"index": i, **item, "png_url": f"/api/frame/{key}/{i:03d}.png?v={fingerprint}"})
     season_list = [
         {"index": s, "start": group[0]["date"][:10], "end": group[-1]["date"][:10], "frames": len(group)}
         for s in sorted(set(seasons))
@@ -335,6 +354,8 @@ def build_frames(ra: float, dec: float, fov: float, band: int, mode: str = "expo
         "stretch": {"low": low, "high": high, "unit": "MJy/sr", "scale": "asinh", "signed": signed},
         "exposures_per_detector": per_detector,
         "exposures_in_band": len(in_band),
+        "exposure_fingerprint": fingerprint,
+        "checked_at": round(time.time()),
         "downloaded": downloaded,
         "seasons": season_list,
         "frames": listing,

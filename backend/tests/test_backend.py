@@ -323,3 +323,63 @@ def test_name_lookup_lands_on_the_stored_test_targets():
     far = resolve.snap({"ra": 10.68471, "dec": 41.26875})
     assert (far["ra"], far["dec"]) == (10.68471, 41.26875)               # anything else is left alone
     assert config.snap_to_known(269.44627 + 5 / 3600, 4.76819) == (269.44627 + 5 / 3600, 4.76819)
+
+
+def _dense_fill(image, holes, bright, rounds=4):
+    """The original whole-image fill, kept as the reference for the hole-only version."""
+    import warnings
+
+    def neighbours(a):
+        p = np.pad(a, 1, constant_values=np.nan)
+        ny, nx = a.shape
+        return np.stack([p[dy : dy + ny, dx : dx + nx] for dy in range(3) for dx in range(3) if (dy, dx) != (1, 1)])
+
+    out = image.astype("f4", copy=True)
+    out[holes] = np.nan
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        for _ in range(rounds):
+            todo = np.isnan(out) & holes
+            if not todo.any():
+                break
+            near = neighbours(out)
+            value = np.where(bright, np.nanmax(near, axis=0), np.nanmedian(near, axis=0))
+            out[todo] = value[todo]
+    return out
+
+
+def test_hole_only_fill_matches_the_whole_image_fill():
+    rng = np.random.default_rng(3)
+    image = rng.normal(0, 1, (120, 90)).astype("f4")
+    holes = rng.random(image.shape) < 0.08
+    holes[40:52, 30:44] = True  # a blob that needs several rounds
+    bright = np.zeros_like(holes)
+    bright[44:48, 34:40] = True
+    expected = _dense_fill(image, holes, bright)
+    got = prepare.fill(image, holes, bright)
+    assert np.array_equal(np.isnan(expected), np.isnan(got))
+    assert np.allclose(np.nan_to_num(expected), np.nan_to_num(got))
+
+
+def test_stretch_uses_a_sample_with_the_same_limits():
+    rng = np.random.default_rng(4)
+    frames = [rng.normal(0, 1, (300, 300)).astype("f4") for _ in range(10)]
+    frames[3][100, 100] = np.nan
+    full = np.concatenate([f[np.isfinite(f)] for f in frames])
+    low, high, soft = render.stretch_limits(frames, 1.0, sample_size=100_000)
+    assert len(render.sample_pixels(frames, 100_000)) <= 110_000
+    assert abs(high - max(np.percentile(full, 99.8), 10.0)) < 0.2
+
+
+def test_new_positions_are_turned_away_when_too_many_wait(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import config, main
+
+    monkeypatch.setattr(main, "_jobs", {f"k{i}": {"status": "working"} for i in range(config.MAX_JOBS + config.MAX_QUEUED_JOBS)})
+    started = []
+    monkeypatch.setattr(main.threading, "Thread", lambda **kw: started.append(kw) or type("T", (), {"start": lambda self: None})())
+    monkeypatch.setattr(config, "find", lambda relative: None)
+    r = TestClient(main.app).get("/api/frames", params={"ra": 10, "dec": 10})
+    assert r.json()["status"] == "error" and "busy" in r.json()["message"]
+    assert not started

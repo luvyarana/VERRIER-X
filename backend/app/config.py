@@ -49,6 +49,7 @@ def snap_to_known(ra: float, dec: float, tolerance_arcsec: float = 2.0) -> tuple
 
 SEARCH_RADIUS_DEG = 0.003      # the target itself must be inside the exposure
 SEARCH_TTL_DAYS = 7            # how long a cached search result is trusted
+MAX_BACKGROUND_JOBS = 2        # no background re-check of a cached result while this many jobs run
 SEARCH_TRIES = 4
 
 PIXEL_ARCSEC = 6.14            # native SPHEREx pixel size (used for sizing only)
@@ -58,7 +59,18 @@ FOV_MIN_ARCMIN, FOV_MAX_ARCMIN, FOV_DEFAULT_ARCMIN = 2.0, 60.0, 10.0
 
 MAX_EXPOSURES = 72             # most frames returned for one request
 MIN_COVERAGE = 0.5             # drop frames that cover less than this share of the field
-WORKERS = 16                   # cutouts downloaded at once
+WORKERS = 16                   # cutouts downloaded at once (waiting on the network costs no memory)
+# Cutouts cleaned and resampled at once. Each one needs up to about 90 MB while it is worked
+# on (60-arcminute field), so this, not WORKERS, sets the peak memory. 1 suits a small server
+# such as Render's free plan (512 MB, a fraction of one CPU); raise it on a bigger machine.
+COMPUTE_WORKERS = int(os.environ.get("VERRIER_COMPUTE_WORKERS", 1))
+# Cutouts held at once, downloaded or waiting to be cleaned. Without this limit, downloads
+# that finish faster than the cleaning pile up (about 6 MB each at 60 arcminutes).
+IN_FLIGHT = int(os.environ.get("VERRIER_IN_FLIGHT", 6))
+# Requests built at once, and how many more may wait in line before new ones are turned away.
+MAX_JOBS = int(os.environ.get("VERRIER_MAX_JOBS", 1))
+MAX_QUEUED_JOBS = int(os.environ.get("VERRIER_MAX_QUEUED_JOBS", 8))
+STRETCH_SAMPLE = 1_000_000     # pixel values sampled to set the shared brightness scale (4 MB)
 SEASON_GAP_DAYS = 30           # a longer gap starts a new season
 MAX_PM_MAS = 60_000            # fastest motion a "tracked" request accepts (60 arcsec/yr)
 MAX_TRACK_ARCSEC = 600         # furthest a "tracked" request may follow an object across its dates
